@@ -49,7 +49,8 @@ class WorkerTTS {
   // opts.ui: 진행 문구 언어('ko' | 'en')
   async load(onStatus, opts = {}) {
     this.onStatus = onStatus;
-    const r = await this.call('load', { search: location.search, mobile: isMobileDevice(), ui: opts.ui }).promise;
+    // opts.search: 엔진 선택이 담긴 주소 매개변수(저장해 둔 선택 포함). 없으면 페이지 주소의 것
+    const r = await this.call('load', { search: opts.search ?? location.search, mobile: isMobileDevice(), ui: opts.ui }).promise;
     Object.assign(this, { backend: r.backend, source: r.source, sampleRate: r.sampleRate, onnxDir: r.onnxDir });
   }
 

@@ -165,12 +165,24 @@ function showOutputs() {
 }
 
 /* ================= 엔진 ================= */
+// 엔진 선택(모델·실행 방식): 주소 매개변수가 있으면 그것, 없으면 설정 › 엔진에서 골라 저장해 둔 것.
+// 저장한 선택은 strict 없이 씀 → 이 기기에서 그 모델이 안 열리면 다른 모델로 넘어감(간단 모드에서는 엔진 설정이 안 보이므로)
+const ENGINE_KEY = 'tts-studio:engine';
+function engineSearch() {
+  const p = new URLSearchParams(location.search);
+  const saved = store.get(ENGINE_KEY, {});
+  if (!p.has('model') && MODELS[saved.model]) p.set('model', MODELS[saved.model]);
+  if (!p.has('ep') && ['webgpu', 'wasm'].includes(saved.ep)) p.set('ep', saved.ep);
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+const ENGINE_SEARCH = engineSearch();
 const tts = await createTTS();
 let ready = false;
 // 상태 문구 + 왼쪽 표시등(load 준비 중 / ok 준비됨 / busy 만드는 중 / error 실패)
 const setStatus = (m, state = ready ? 'ok' : 'load') => { el.engine.textContent = m; el.engine.dataset.state = state; el.engine.title = m; };
 const readyStatus = () => { if (ready) setStatus(t('st.ready', { backend: tts.backend, source: srcName(tts.source) }), 'ok'); };
-const loading = tts.load(setStatus, { ui: uiLang() }).then(() => {
+const loading = tts.load(setStatus, { ui: uiLang(), search: ENGINE_SEARCH }).then(() => {
   ready = true;
   readyStatus();
   refreshModelInfo();
@@ -1213,17 +1225,18 @@ el.preset.onchange = () => { const ps = store.get(PRESET_KEY, {}); if (ps[el.pre
 
 /* ---- 엔진 선택 ---- */
 {
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(ENGINE_SEARCH);
   const m = Object.entries(MODELS).find(([, v]) => v === q.get('model'));
   el.model.value = m ? m[0] : 'auto';
   el.ep.value = ['webgpu', 'wasm'].includes(q.get('ep')) ? q.get('ep') : 'auto';
   el.model.onchange = el.ep.onchange = () => { el.applyEngine.disabled = false; };
+  // 적용: 고른 모델·실행 방식을 저장하고(다음 방문에도 씀) 주소의 엔진 매개변수는 지운 뒤 다시 불러옴
   el.applyEngine.onclick = () => {
+    store.set(ENGINE_KEY, { model: el.model.value, ep: el.ep.value });
     const p = new URLSearchParams(location.search);
     for (const k of ['model', 'ep', 'strict']) p.delete(k);
-    if (el.model.value !== 'auto') { p.set('model', MODELS[el.model.value]); p.set('strict', '1'); }
-    if (el.ep.value !== 'auto') p.set('ep', el.ep.value);
-    location.search = p.toString();
+    const url = `${location.pathname}${p.toString() ? `?${p}` : ''}`;
+    if (url === location.pathname + location.search) location.reload(); else location.href = url;
   };
   el.clearModels.onclick = async () => {
     if ((await ask(t('ask.models.title'), t('ask.models.msg'), [['', t('ask.cancel')], ['clear', t('ask.delBtn'), 'danger']])) !== 'clear') return;
