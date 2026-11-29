@@ -1,7 +1,7 @@
 // TTS Studio — Supertonic 3 음성 합성 작업 도구 (브라우저 안에서, 서버 없음)
 // 화면 모드 두 가지: 간단(글 하나를 바로 듣고 WAV 저장) / 전문가(문장별 다시 뽑기·설정, 대본, 쉼 표기, 읽기 사전,
 // 자막 시간 맞춤, WAV · SRT · 문장별 ZIP · 프로젝트(.json) 내보내기, 단축키). 화면 문구는 한/영(i18n.js).
-import { createTTS, VOICES } from './tts-client.js';
+import { createTTS, VOICES, isMobileDevice } from './tts-client.js';
 import { sentenceEnds } from './sentences.js';
 import { t, setUiLang, uiLang, applyDom } from './i18n.js';
 
@@ -53,11 +53,12 @@ const AGES = { child: { pitch: 1.1, speed: 1.05 }, normal: { pitch: 1, speed: 1 
 const AGE_KEYS = ['child', 'normal', 'adult', 'old'];
 const SET_KEYS = ['lang', 'voice', 'age', 'speed', 'pitch', 'steps', 'seed', 'tagMode', 'gap', 'para', 'gain', 'rate'];
 const DEFAULTS = { voice: 'F1', age: 'normal', speed: '1', pitch: '1', steps: '8', seed: '', tagMode: 'auto', gap: '300', para: '700', gain: '1', rate: '44100' };
+// 설정 › 엔진에서 고를 수 있는 모델(PC 만). '공식 원본'은 32비트와 파일이 같아서 따로 두지 않음(tts.js 에서 대체 위치로만 씀)
 const MODELS = {
   f32: 'leeyunjai/edge-lab@main/tts',
   int8: 'leeyunjai/edge-lab@71800e5/tts-int8',
-  official: 'supertone-oss-archive/supertonic-3@aafc6e32416a594460b32413efc49d7fe4ce6d46',
 };
+const MOBILE = isMobileDevice();
 // tts.js 의 모델 위치 이름 → 화면 이름
 const SOURCE_KEY = { '32비트': 'mname.f32', '8비트': 'mname.int8', '8비트(main)': 'mname.int8', '공식 원본': 'mname.official', '자체 호스팅': 'mname.local' };
 const srcName = (s) => (SOURCE_KEY[s] ? t(SOURCE_KEY[s]) : s || '');
@@ -76,7 +77,7 @@ const PROJECT_TYPE = 'tts-studio-project';
 /* ================= 화면 요소 ================= */
 const ids = ['engine', 'modeSwitch', 'uiBtn', 'themeBtn', 'helpBtn', 'settings', 'closeSettings', 'sheetBackdrop', 'openSettings',
   'lang', 'voice', 'preview', 'age', 'preset', 'savePreset', 'delPreset', 'speed', 'pitch', 'steps', 'seed', 'dice', 'tagMode',
-  'dictCount', 'dictList', 'dictAdd', 'gap', 'para', 'gain', 'norm', 'rate', 'resetSet', 'model', 'ep', 'applyEngine', 'clearModels',
+  'dictCount', 'dictList', 'dictAdd', 'gap', 'para', 'gain', 'norm', 'rate', 'resetSet', 'model', 'engineGroup', 'applyEngine', 'clearModels',
   'modelInfo', 'qLang', 'qVoice', 'qPreview', 'file', 'saveProject', 'script', 'clearText', 'tagbar', 'text', 'cast', 'count',
   'cursorInfo', 'segInfo', 'genAll', 'segs', 'playCur', 'playFrom', 'stop', 'wave', 'nowText', 'saveWav', 'saveSrt', 'saveZip',
   'saveSrt2', 'saveZip2', 'bar', 'toPro', 'help', 'helpBody', 'ask', 'askTitle', 'askMsg', 'askBtns'];
@@ -165,14 +166,21 @@ function showOutputs() {
 }
 
 /* ================= 엔진 ================= */
-// 엔진 선택(모델·실행 방식): 주소 매개변수가 있으면 그것, 없으면 설정 › 엔진에서 골라 저장해 둔 것.
-// 저장한 선택은 strict 없이 씀 → 이 기기에서 그 모델이 안 열리면 다른 모델로 넘어감(간단 모드에서는 엔진 설정이 안 보이므로)
+// 엔진 선택: 주소 매개변수(진단용)가 있으면 그것, 없으면 PC 에서 설정 › 엔진에서 골라 저장해 둔 모델.
+// - 휴대폰·태블릿: 저장값을 무시하고 늘 자동(8비트·WASM). 32비트는 메모리가 모자라 멈출 수 있고, 휴대폰 GPU(WebGPU)는 소리가 깨진 적이 있음
+// - 8비트: WASM 으로 고정(WebGPU 에서는 8비트 연산이 CPU 로 넘어가 매우 느림)
+// - 32비트: WebGPU 를 먼저 쓰고 안 되면 WASM
+// - 저장한 선택은 strict 없이 씀 → 그 기기에서 모델이 안 열리면 다른 모델로 넘어감
+// - 예전 저장값의 '공식 원본'·실행 방식은 무시
 const ENGINE_KEY = 'tts-studio:engine';
+const savedModel = () => { const m = store.get(ENGINE_KEY, {})?.model; return !MOBILE && MODELS[m] ? m : 'auto'; };
 function engineSearch() {
   const p = new URLSearchParams(location.search);
-  const saved = store.get(ENGINE_KEY, {});
-  if (!p.has('model') && MODELS[saved.model]) p.set('model', MODELS[saved.model]);
-  if (!p.has('ep') && ['webgpu', 'wasm'].includes(saved.ep)) p.set('ep', saved.ep);
+  const m = savedModel();
+  if (!p.has('model') && m !== 'auto') {
+    p.set('model', MODELS[m]);
+    if (m === 'int8' && !p.has('ep')) p.set('ep', 'wasm');
+  }
   const s = p.toString();
   return s ? `?${s}` : '';
 }
@@ -1225,14 +1233,14 @@ el.preset.onchange = () => { const ps = store.get(PRESET_KEY, {}); if (ps[el.pre
 
 /* ---- 엔진 선택 ---- */
 {
+  el.engineGroup.hidden = MOBILE; // 휴대폰·태블릿은 엔진 설정을 보이지 않음
   const q = new URLSearchParams(ENGINE_SEARCH);
   const m = Object.entries(MODELS).find(([, v]) => v === q.get('model'));
   el.model.value = m ? m[0] : 'auto';
-  el.ep.value = ['webgpu', 'wasm'].includes(q.get('ep')) ? q.get('ep') : 'auto';
-  el.model.onchange = el.ep.onchange = () => { el.applyEngine.disabled = false; };
+  el.model.onchange = () => { el.applyEngine.disabled = false; };
   // 적용: 고른 모델·실행 방식을 저장하고(다음 방문에도 씀) 주소의 엔진 매개변수는 지운 뒤 다시 불러옴
   el.applyEngine.onclick = () => {
-    store.set(ENGINE_KEY, { model: el.model.value, ep: el.ep.value });
+    store.set(ENGINE_KEY, { model: el.model.value });
     const p = new URLSearchParams(location.search);
     for (const k of ['model', 'ep', 'strict']) p.delete(k);
     const url = `${location.pathname}${p.toString() ? `?${p}` : ''}`;

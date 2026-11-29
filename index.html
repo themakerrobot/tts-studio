@@ -161,7 +161,8 @@
           </div>
         </details>
 
-        <details>
+        <!-- 엔진(PC 만): 휴대폰·태블릿에서는 app.js 가 숨김. 늘 자동(8비트·WASM)이 안전한 조합 -->
+        <details id="engineGroup">
           <summary data-i18n="grp.engine">엔진</summary>
           <div class="fields">
             <label class="f"><span data-i18n="f.model">모델</span>
@@ -169,13 +170,9 @@
                 <option value="auto" data-i18n="model.auto">자동 (기기에 맞게)</option>
                 <option value="f32" data-i18n="model.f32">32비트 (379MB)</option>
                 <option value="int8" data-i18n="model.int8">8비트 (177MB)</option>
-                <option value="official" data-i18n="model.official">공식 원본 (379MB)</option>
               </select>
             </label>
-            <label class="f"><span data-i18n="f.ep">실행</span>
-              <select id="ep"><option value="auto" data-i18n="ep.auto">자동 (WebGPU → WASM)</option><option value="webgpu">WebGPU</option><option value="wasm" data-i18n="ep.wasm">WASM (CPU)</option></select>
-            </label>
-            <p class="hint" data-i18n="hint.engine">자동은 휴대폰·WASM 에서 8비트, 그 밖에서 32비트를 씁니다. 8비트는 WASM 과 함께 쓸 때 빠릅니다. 적용하면 페이지를 다시 불러옵니다.</p>
+            <p class="hint" data-i18n="hint.engine"></p>
             <p id="modelInfo" class="hint model-info"></p>
             <span class="row">
               <button id="applyEngine" type="button" disabled data-i18n="apply">적용</button>

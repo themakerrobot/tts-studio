@@ -24,7 +24,7 @@
 - 모델: [Supertonic 3](https://huggingface.co/supertone-oss-archive/supertonic-3) ONNX 4개 — `duration_predictor`, `text_encoder`, `vector_estimator`, `vocoder`. 출력 표본율은 모델 설정(`tts.json` 의 `ae.sample_rate`)을 따름.
 - 언어: 공식 31개 + `na`(언어 미지정. 언어 태그 없이 처리하며 언어 판별은 하지 않음, supertone-inc/supertonic README 기준). 목록 항목 수는 32개.
 - 목소리: `voice_styles/F1~F5, M1~M5.json`.
-- 실행 방식: WebGPU → WASM 순서로 시도. 휴대폰·태블릿 GPU(Adreno, Mali 등)는 자동일 때 WebGPU 를 건너뜀.
+- 실행 방식: WebGPU → WASM 순서로 시도. 휴대폰·태블릿 GPU(Adreno, Mali 등)는 WebGPU 를 건너뜀(소리가 깨진 적이 있음). 화면에서 실행 방식은 고르지 않음.
 - WASM 스레드: `crossOriginIsolated` 일 때 `min(4, hardwareConcurrency)`, 아니면 1.
 - 런타임(onnxruntime-web 1.22.0) 받는 곳: ① jsDelivr `onnxruntime-web@1.22.0/dist/`(버전 고정) ② 같은 사이트 `vendor/ort/`. CDN 은 먼저 기기 보관본이 있는지 보고, 없으면 HEAD 요청이 4초 안에 성공해야 씀(막힌 망에서 오래 기다리지 않도록). jsDelivr 는 `Access-Control-Allow-Origin: *`, `Cross-Origin-Resource-Policy: cross-origin` 을 보내므로 교차 출처 격리(COEP) 상태에서도 다중 스레드로 돎. 서비스 워커가 CDN 파일을 `tts-studio-app` 에 보관하고 보관본을 먼저 씀 → 한 번 받은 기기는 CDN 없이도 동작. 평소에는 Pages 전송량(새 기기마다 약 22MB)이 들지 않음.
 - 모델 파일은 처음 받을 때 Cache Storage(`supertonic3-aafc6e3`)에 바로 흘려 넣고, 다음부터 네트워크 없이 읽음.
@@ -38,7 +38,7 @@
 | 자체 호스팅 | `./assets` | 있을 때만 |
 | 32비트 | `leeyunjai/edge-lab@main/tts` | PC·WebGPU 기본, 379MB. 공식 원본과 4개 파일 해시(sha256) 같음 |
 | 8비트 | `leeyunjai/edge-lab@71800e5/tts-int8` | 휴대폰·WASM 기본. vocoder 만 32비트(전부 8비트는 vocoder 잡음), 177MB |
-| 공식 원본 | `supertone-oss-archive/supertonic-3@aafc6e3…` | 고정 리비전, 379MB |
+| 공식 원본 | `supertone-oss-archive/supertonic-3@aafc6e3…` | 고정 리비전, 379MB. 32비트와 같은 파일이라 화면 선택지에는 없고, edge-lab 을 못 받을 때의 대체 위치로만 씀 |
 
 8비트 모델은 WebGPU 에서 정수 연산이 CPU 로 넘어가 느려지므로 WASM 과 함께 쓰는 것이 맞습니다.
 
@@ -50,7 +50,11 @@
 | `&strict=1` | `model` 로 지정한 위치만 씀(다른 모델로 넘어가지 않음) |
 | `?ort=local` / `?ort=cdn` | onnxruntime-web 받는 곳 강제(진단용) |
 
-설정 화면의 `엔진` 칸에서 고른 모델·실행 방식은 `localStorage` 의 `tts-studio:engine` 에 저장되고, 다음 방문부터 `model` / `ep` 매개변수처럼 쓰입니다(주소 매개변수가 있으면 그쪽이 우선). 저장한 선택은 `strict` 없이 써서, 그 기기에서 모델이 열리지 않으면 다른 모델로 넘어갑니다.
+설정 화면의 `엔진` 칸(PC 만)에서는 모델만 고릅니다(자동 / 32비트 / 8비트). 고른 값은 `localStorage` 의 `tts-studio:engine` 에 저장되고, 다음 방문부터 `model` 매개변수처럼 쓰입니다(주소 매개변수가 있으면 그쪽이 우선).
+- 8비트를 고르면 `ep=wasm` 을 함께 붙임(WebGPU 에서 매우 느림). 32비트는 `ep` 없이 WebGPU → WASM.
+- 저장한 선택은 `strict` 없이 써서, 그 기기에서 모델이 열리지 않으면 다른 모델로 넘어감.
+- 휴대폰·태블릿(`isMobileDevice`)은 엔진 칸을 숨기고 저장값을 무시함 → 늘 자동(8비트·WASM). 32비트는 메모리가 모자라 멈출 수 있고, 휴대폰 GPU 는 소리가 깨진 적이 있음.
+- 예전 저장값의 `official`·`ep` 는 무시함. 위 주소 매개변수는 진단용으로 그대로 동작함.
 
 ## 합성 처리
 - **문장 나누기**: `. ! ? …` 는 뒤에 공백이 올 때, `。 ！ ？ । ؟` 는 공백 없이도 문장 끝. 일본어 따옴표 안(`「…」` `『…』`)이거나 따옴표를 닫고 바로 글이 이어지면(`「…？」と言った`) 나누지 않음. 빈 줄은 문단 표시. 줄 앞의 마크다운 제목·목록 기호(`#`, `-`, `*`, `1.`)는 떼어 냄.

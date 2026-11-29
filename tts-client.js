@@ -2,7 +2,7 @@
 // app.js 는 이 파일의 createTTS() 가 돌려주는 객체만 씀: load, style, synth, sampleRate, backend, source, onnxDir, inWorker
 // 휴대폰·태블릿 여부(tts.js 의 isMobileDevice 와 같은 기준). 화면 쪽에서만 iPad(UA가 Mac)를 터치로 구분할 수 있어 여기서 계산해 워커에 넘김.
 // tts.js 를 여기서 import 하지 않는 이유: 음성 엔진(ONNX Runtime)이 화면 스레드에도 로드됨
-const isMobileDevice = () => /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)
+export const isMobileDevice = () => /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent)
   || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export const VOICES = ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'];
