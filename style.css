@@ -411,3 +411,53 @@ html[data-mode="simple"] .wave-wrap { height: 44px; }
   html[data-mode="simple"] .file-btn { width: 34px; padding: 0; }
   html[data-mode="simple"] .now-text { display: block; }
 }
+
+/* ── 엔진 준비 카드(처음 모델 받기 진행 · 실패 안내) ── */
+.load-card { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid var(--line); background: var(--accent-soft); }
+.load-row { display: flex; align-items: center; gap: 10px; }
+.load-msg { flex: 1; font-size: 0.88rem; line-height: 1.5; color: var(--ink); }
+.load-detail { margin-top: 2px; font: 0.74rem var(--mono); color: var(--soft); font-variant-numeric: tabular-nums; }
+.load-detail:empty { display: none; }
+.load-bar { height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line-soft); overflow: hidden; }
+.load-bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.25s; }
+.load-card.error { background: var(--busy); }
+.load-card.error .load-msg { color: var(--err); }
+.load-card.error .load-bar { display: none; }
+
+/* ── 글 언어 안내 ── */
+.lang-hint {
+  flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px;
+  border-top: 1px solid var(--line); background: var(--busy); font-size: 0.86rem;
+}
+.lang-hint > span { flex: 1; min-width: 0; }
+.lang-hint button { height: 28px; }
+
+/* ── 재생 버튼: 소리 만드는 중(돌아가는 표시) ── */
+.tbtn.preparing .ic { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tbtn.preparing .ic { animation: none; } }
+
+/* ── 상태 줄의 '예시 문장 넣기' ── */
+.status-line button.link { font: 600 0.78rem system-ui, sans-serif; }
+
+/* ── 알림 ── */
+.toast {
+  position: fixed; left: 50%; bottom: calc(var(--bar-h) + 14px + env(safe-area-inset-bottom)); z-index: 70;
+  transform: translateX(-50%); max-width: min(560px, calc(100vw - 24px)); padding: 10px 14px;
+  border-radius: 8px; background: var(--ink); color: var(--pane); font-size: 0.86rem; line-height: 1.5;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.toast[data-state="error"] { background: var(--err); color: #fff; }
+html[data-mode="simple"] .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
+
+/* ── 미리 듣기 버튼(스피커 + 글자) ── */
+.preview-btn { flex: none; padding: 0 10px 0 8px; }
+html[data-mode="simple"] .quick { flex-wrap: wrap; }
+#qSpeed { max-width: 140px; }
+@media (max-width: 479px) {
+  /* 휴대폰 간단 모드: 1줄 언어·목소리·빠르기, 2줄 미리 듣기 · (오른쪽) 열기·지우기 */
+  html[data-mode="simple"] .toolbar { flex-wrap: wrap; }
+  html[data-mode="simple"] .quick { display: contents; }
+  html[data-mode="simple"] .quick select { flex: 1 1 calc(33% - 6px); max-width: none; }
+  html[data-mode="simple"] .preview-btn { margin-right: auto; }
+}

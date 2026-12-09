@@ -23,7 +23,7 @@ class WorkerTTS {
   }
 
   receive(m) {
-    if (m.type === 'status') { this.onStatus?.(m.msg); return; }
+    if (m.type === 'status') { this.onStatus?.(m.msg, m.p); return; }
     if (m.type === 'log') { (console[m.level] || console.info)(m.text); return; }
     const job = this.jobs.get(m.id);
     if (!job) return;

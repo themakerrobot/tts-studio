@@ -307,9 +307,11 @@ export class SupertonicTTS {
         let buf = await fetchCached(`${this.onnxDir}/${file}`, (n, total, cached) => {
           const mb = (x) => (x / 1048576).toFixed(1);
           const size = total ? `${mb(n)} / ${mb(total)} MB` : `${mb(n)} MB`;
-          onStatus?.(cached ? M.cached(i + 1) : M.download(i + 1, this.source, size));
+          // 두 번째 값: 화면 진행 막대용 숫자(step/4 파일, 받은 바이트, 저장본 여부, 모델 이름)
+          onStatus?.(cached ? M.cached(i + 1) : M.download(i + 1, this.source, size),
+            { step: i + 1, total: 4, got: n, size: total, cached, source: this.source });
         });
-        onStatus?.(M.prepare(i + 1));
+        onStatus?.(M.prepare(i + 1), { step: i + 1, total: 4, done: true, source: this.source });
         try {
           s[key] = await ort.InferenceSession.create(new Uint8Array(buf), {
             executionProviders: [ep],

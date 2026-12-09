@@ -80,7 +80,9 @@ const ids = ['engine', 'modeSwitch', 'uiBtn', 'themeBtn', 'helpBtn', 'settings',
   'dictCount', 'dictList', 'dictAdd', 'gap', 'para', 'gain', 'norm', 'rate', 'resetSet', 'model', 'engineGroup', 'applyEngine', 'clearModels',
   'modelInfo', 'qLang', 'qVoice', 'qPreview', 'file', 'saveProject', 'script', 'clearText', 'tagbar', 'text', 'cast', 'count',
   'cursorInfo', 'segInfo', 'genAll', 'segs', 'playCur', 'playFrom', 'stop', 'wave', 'nowText', 'saveWav', 'saveSrt', 'saveZip',
-  'saveSrt2', 'saveZip2', 'bar', 'toPro', 'help', 'helpBody', 'ask', 'askTitle', 'askMsg', 'askBtns'];
+  'saveSrt2', 'saveZip2', 'bar', 'toPro', 'help', 'helpBody', 'ask', 'askTitle', 'askMsg', 'askBtns',
+  'qSpeed', 'loadCard', 'loadMsg', 'loadDetail', 'loadBar', 'loadRetry', 'langHint', 'langHintMsg', 'langHintBtn', 'langHintClose',
+  'exampleBtn', 'wavLabel', 'toast'];
 const el = Object.fromEntries(ids.map((k) => [k, $(k)]));
 el.progress = document.querySelector('.progress');
 el.waveWrap = document.querySelector('.wave-wrap');
@@ -99,7 +101,8 @@ applyDom();
 function fillLists() {
   for (const s of [el.lang, el.qLang]) {
     const v = s.value;
-    s.replaceChildren(...LANGS.map(([c, n]) => new Option(langLabel(c, n), c)));
+    // 간단 모드 칸은 좁아서 언어 이름만(코드 없이)
+    s.replaceChildren(...LANGS.map(([c, n]) => new Option(s === el.qLang ? (n || langLabel(c, null).replace(/ \(na\)$/, '')) : langLabel(c, n), c)));
     if (v) s.value = v;
   }
   for (const s of [el.voice, el.qVoice]) {
@@ -122,7 +125,17 @@ function applySettings(s) {
   showOutputs(); syncQuick();
 }
 // 간단 모드의 언어·목소리 칸을 설정 칸과 맞춤
-function syncQuick() { el.qLang.value = el.lang.value; el.qVoice.value = el.voice.value; }
+function syncQuick() { el.qLang.value = el.lang.value; el.qVoice.value = el.voice.value; syncSpeedQuick(); }
+// 간단 모드 빠르기: 느리게(0.8) · 보통(1) · 빠르게(1.2). 전문가 모드에서 다른 값을 골랐으면 그 값을 한 칸 더 보여 줌
+const SPEED_QUICK = [[0.8, 'speed.slow'], [1, 'speed.normal'], [1.2, 'speed.fast']];
+function syncSpeedQuick() {
+  const v = Number(el.speed.value);
+  const hit = SPEED_QUICK.find(([x]) => Math.abs(x - v) < 1e-6);
+  const opts = SPEED_QUICK.map(([x, k]) => new Option(t(k), String(x)));
+  if (!hit) opts.push(new Option(`${v.toFixed(2)}×`, String(v)));
+  el.qSpeed.replaceChildren(...opts);
+  el.qSpeed.value = String(hit ? hit[0] : v);
+}
 function load() {
   const s = store.get(KEY, {});
   applySettings(s);
@@ -190,11 +203,44 @@ let ready = false;
 // 상태 문구 + 왼쪽 표시등(load 준비 중 / ok 준비됨 / busy 만드는 중 / error 실패)
 const setStatus = (m, state = ready ? 'ok' : 'load') => { el.engine.textContent = m; el.engine.dataset.state = state; el.engine.title = m; };
 const readyStatus = () => { if (ready) setStatus(t('st.ready', { backend: tts.backend, source: srcName(tts.source) }), 'ok'); };
-const loading = tts.load(setStatus, { ui: uiLang(), search: ENGINE_SEARCH }).then(() => {
+// 오류를 사용자 말로: 원인별 안내(인터넷·학교 망, 메모리, 저장 공간). 그 밖은 짧은 원문을 덧붙임
+function explain(e, phase = 'synth') {
+  const m = `${e?.name || ''} ${e?.message || e || ''}`;
+  if (/onnxruntime-web 을 불러오지 못했어요/.test(m)) return t('err.runtime');
+  if (/다운로드 실패|Failed to fetch|NetworkError|Load failed|모델을 찾지 못했어요|network/i.test(m)) return t('err.net');
+  if (/QuotaExceeded|quota/i.test(m)) return t('err.quota');
+  if (/out of memory|memory|RangeError|allocation|OOM/i.test(m)) return t('err.mem');
+  const msg = String(e?.message || e || '').slice(0, 120);
+  return t(phase === 'load' ? 'err.load' : 'err.synth', { msg });
+}
+// 엔진 준비 카드: 처음 모델 받기 진행 막대(파일 4개) · 실패 안내와 다시 시도
+let loadPhase = 'cached'; // 'cached' = 저장본 불러오기, 'first' = 처음 받기
+function showLoad(msg, p) {
+  if (ready) return;
+  if (p && !p.cached && !p.done && p.size) loadPhase = 'first';
+  const big = /32|공식/.test(p?.source || '');
+  el.loadCard.hidden = false; el.loadCard.classList.remove('error'); el.loadRetry.hidden = true;
+  el.loadMsg.textContent = loadPhase === 'first' ? t('load.first', { size: t(big ? 'load.size.large' : 'load.size.small') }) : t('load.cached');
+  el.loadDetail.textContent = msg || '';
+  if (p?.step) {
+    const part = p.done ? 1 : p.size ? Math.min(1, p.got / p.size) : 0;
+    el.loadBar.style.width = `${(((p.step - 1) + part) / p.total) * 100}%`;
+  }
+}
+const loading = tts.load((msg, p) => { setStatus(msg); showLoad(msg, p); }, { ui: uiLang(), search: ENGINE_SEARCH }).then(() => {
   ready = true;
+  el.loadCard.hidden = true;
   readyStatus();
   refreshModelInfo();
-}, (e) => { console.error(e); setStatus(t('st.loadFail', { msg: e.message }), 'error'); refreshModelInfo(); });
+}, (e) => {
+  console.error(e);
+  setStatus(t('st.loadFail', { msg: e.message }), 'error');
+  el.loadCard.hidden = false; el.loadCard.classList.add('error');
+  el.loadMsg.textContent = explain(e, 'load'); el.loadDetail.textContent = '';
+  el.loadRetry.hidden = false;
+  refreshModelInfo();
+});
+el.loadRetry.onclick = () => location.reload();
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % 1000000; };
 // 낭독용 표기: 검열 표시(××)는 한국어에서만 '모모'로 읽고, 책 제목 괄호는 소리 내지 않음
@@ -369,7 +415,16 @@ function download(blob, name) {
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+  showToast(t('toast.saved', { name })); // 7) 어디에 저장됐는지 알려 줌
 }
+// 알림: 화면 아래에 몇 초 보였다가 사라짐(휴대폰에서 머리줄 상태 글이 잘려 안 보이는 것을 보완)
+let toastT = 0;
+function showToast(msg, state = 'ok') {
+  el.toast.textContent = msg; el.toast.dataset.state = state; el.toast.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.toast.hidden = true; }, state === 'error' ? 8000 : 4000);
+}
+// 상태 글 + 알림
+function notify(msg, state) { setStatus(msg, state); showToast(msg, state); }
 const stamp = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 
 /* ================= 재생 + 파형 ================= */
@@ -386,10 +441,20 @@ function ac() {
 const isPaused = () => !!(playing && audioCtx && audioCtx.state === 'suspended');
 const isSimple = () => root.dataset.mode === 'simple';
 // 재생 버튼: 재생 중이면 일시정지 모양, 아니면 재생 모양
+// 소리를 만드는 동안(첫 소리 전): 버튼이 돌아가는 표시로 바뀌고 파형 칸에 '소리 만드는 중… 1/3 문장'
+let preparing = null;
+function setPreparing(text) {
+  preparing = text || null;
+  if (preparing && !playing) el.nowText.textContent = preparing;
+  else if (!playing) { el.nowText.textContent = ''; idleWave(); }
+  syncPlayBtn();
+}
 function syncPlayBtn() {
   const pauseLook = playing && !isPaused();
-  el.playCur.innerHTML = ic(pauseLook ? 'pause' : 'play');
-  el.playCur.setAttribute('aria-label', t(pauseLook ? 'pause.aria' : isPaused() ? 'resume.aria' : 'play.aria'));
+  const prep = !!preparing && !playing;
+  el.playCur.innerHTML = ic(prep ? 'spinner' : pauseLook ? 'pause' : 'play');
+  el.playCur.classList.toggle('preparing', prep);
+  el.playCur.setAttribute('aria-label', t(prep ? 'prep.aria' : pauseLook ? 'pause.aria' : isPaused() ? 'resume.aria' : 'play.aria'));
   el.playCur.title = t(isSimple() ? 'simple.play' : 'play.title');
   el.waveWrap.classList.toggle('paused', isPaused());
 }
@@ -657,6 +722,10 @@ function renderSegs() {
   el.segs.replaceChildren(frag);
   showSegInfo();
   el.count.textContent = t('chars', { n: plain(el.text.value).length.toLocaleString() });
+  // 6) 글이 비어 있으면 글자 수 대신 '예시 문장 넣기'
+  const empty = !el.text.value.trim();
+  el.exampleBtn.hidden = !empty; el.count.hidden = empty;
+  checkLang();
 }
 // 한 줄만 다시 그림(재생 표시·키보드 위치 유지)
 function updateRow(i) {
@@ -673,6 +742,50 @@ function showSegInfo() {
   el.segInfo.textContent = segs.length ? t('segs.info', { n: segs.length, done }) + (segs[0]?.t != null ? t('segs.timed') : '') : '';
   idleWave();
 }
+/* ---- 4) 글 언어 짐작: 설정 언어와 다르면 한 줄 안내 ---- */
+// 글자 체계로만 판단: 한글·가나·키릴·아랍·데바나가리·그리스 문자는 확실. 라틴 문자 언어끼리는 구분하지 않음
+const SCRIPTS = [
+  ['ko', /[\uAC00-\uD7A3\u3131-\u318E]/g, ['ko']], ['ja', /[\u3040-\u30FF]/g, ['ja']],
+  ['cyr', /[\u0400-\u04FF]/g, ['ru', 'uk', 'bg']], ['ar', /[\u0600-\u06FF]/g, ['ar']],
+  ['hi', /[\u0900-\u097F]/g, ['hi']], ['el', /[\u0370-\u03FF]/g, ['el']], ['latin', /[A-Za-z\u00C0-\u024F]/g, null],
+];
+const NON_LATIN = ['ko', 'ja', 'ru', 'uk', 'bg', 'ar', 'hi', 'el'];
+const langName = (c) => { const l = LANGS.find(([x]) => x === c); return l?.[1] || langLabel(c, null); };
+const hintDismissed = new Set();
+let hintTarget = null;
+function guessLang(text) {
+  const body = plain(text);
+  const counts = SCRIPTS.map(([k, re, langs]) => [k, (body.match(re) || []).length, langs]);
+  const total = counts.reduce((a, [, n]) => a + n, 0);
+  const [k, n, langs] = counts.sort((a, b) => b[1] - a[1])[0];
+  if (total < 4 || n / total < 0.6) return null;
+  if (k === 'latin') return { key: k, langs: null, suggest: 'en' };
+  if (k === 'cyr') return { key: k, langs, suggest: /[іїєґІЇЄҐ]/.test(body) ? 'uk' : 'ru' };
+  return { key: k, langs, suggest: langs[0] };
+}
+function checkLang() {
+  const cur = el.lang.value;
+  const g = cur === 'na' ? null : guessLang(el.text.value);
+  const fits = !g || (g.langs ? g.langs.includes(cur) : !NON_LATIN.includes(cur));
+  const id = g && `${g.key}|${cur}`;
+  if (fits || hintDismissed.has(id)) { el.langHint.hidden = true; hintTarget = null; return; }
+  hintTarget = { lang: g.suggest, id };
+  el.langHintMsg.textContent = t('lang.hint', { lang: langName(g.suggest), cur: langName(cur) });
+  el.langHint.hidden = false;
+}
+el.langHintBtn.onclick = () => {
+  if (!hintTarget) return;
+  el.lang.value = hintTarget.lang; el.lang.dispatchEvent(new Event('input'));
+  el.langHint.hidden = true;
+};
+el.langHintClose.onclick = () => { if (hintTarget) hintDismissed.add(hintTarget.id); el.langHint.hidden = true; };
+// 예시 문장: 지금 고른 언어로(한·영·일은 조금 긴 예시)
+el.exampleBtn.onclick = () => {
+  const lang = el.lang.value;
+  const text = ['ko', 'en', 'ja'].includes(lang) ? t(`example.${lang}`) : (SAMPLES[lang] || SAMPLES.en);
+  replaceText(0, el.text.value.length, text);
+};
+
 function refresh() {
   clearTimeout(refreshT); refreshT = 0;
   segs = parse(el.text.value);
@@ -754,37 +867,41 @@ for (const ev of ['click', 'keyup', 'select']) el.text.addEventListener(ev, () =
 let runId = 0;
 let ctl = null;
 let buildCtl = null;
-const report = (e) => { if (e?.name !== 'AbortError') { console.error(e); setStatus(t('st.fail', { msg: e.message }), 'error'); } };
-function newRun() { runId++; ctl?.abort(); ctl = new AbortController(); stopSound(); for (const li of el.segs.querySelectorAll('.now')) li.classList.remove('now'); return runId; }
+const report = (e) => { if (e?.name !== 'AbortError') { console.error(e); notify(explain(e), 'error'); } };
+function newRun() { runId++; ctl?.abort(); ctl = new AbortController(); preparing = null; stopSound(); for (const li of el.segs.querySelectorAll('.now')) li.classList.remove('now'); return runId; }
+// 만들 동안 보여 줄 문구(엔진이 아직 준비 중이면 '준비되면 바로 읽어 드려요')
+const prepText = (i, n) => (!ready ? t('prep.wait') : n > 1 ? t('prep.n', { i, n }) : t('prep.one'));
 // 만드는 동안 내보내기·모두 만들기 버튼을 잠금(멈춤 버튼·Esc 로 취소)
 const BUILD_BTNS = [el.saveWav, el.saveSrt, el.saveZip, el.saveSrt2, el.saveZip2, el.genAll];
 function setBuilding(on) { for (const b of BUILD_BTNS) b.disabled = on; el.stop.classList.toggle('attn', on); }
 
 async function playSeg(i) {
   const my = newRun(); const s = segs[i]; if (!s) return;
-  ac(); mark(i, 'busy');
+  ac(); mark(i, 'busy'); setPreparing(prepText(1, 1));
   try {
     const pcm = await synth(s.text, optsFor(s), ctl.signal);
     mark(i, 'busy', false);
     if (my !== runId) return;
+    setPreparing(null);
     markDone(i); mark(i, 'now');
     await playPcm(pcm, 0, s.text);
     mark(i, 'now', false);
-  } catch (e) { mark(i, 'busy', false); report(e); }
+  } catch (e) { mark(i, 'busy', false); if (my === runId) setPreparing(null); report(e); }
 }
 async function playSelection() {
   flush();
   const { selectionStart: a, selectionEnd: b } = el.text;
   const picked = el.text.value.slice(a, b).trim();
   if (!picked) { if (curIdx >= 0) playSeg(curIdx); return; }
-  const my = newRun(); ac();
+  const my = newRun(); ac(); setPreparing(prepText(1, 1));
   try {
     const pcm = await synth(picked, optsFor({ text: picked }), ctl.signal);
-    if (my === runId) await playPcm(pcm, 0, picked);
-  } catch (e) { report(e); }
+    if (my === runId) { setPreparing(null); await playPcm(pcm, 0, picked); }
+  } catch (e) { if (my === runId) setPreparing(null); report(e); }
 }
 // 재생 버튼: 재생 중이면 일시정지/이어 듣기. 아니면 간단 모드는 처음부터 끝까지, 전문가 모드는 커서 문장
 async function playButton() {
+  if (preparing && !playing) return; // 만드는 중에 또 눌러도 처음부터 다시 시작하지 않음
   if (await togglePause()) return;
   if (isSimple()) playFrom(0); else playSelection();
 }
@@ -807,14 +924,17 @@ async function playFrom(from = null) {
   try {
     for (let i = Math.max(0, from); i < segs.length; i++) {
       for (let k = 1; k <= 2 && i + k < segs.length; k++) get(i + k);
+      if (!cached(segs[i])) setPreparing(prepText(i + 1, segs.length));
       const pcm = await get(i);
       if (my !== runId) return;
+      setPreparing(null);
       mark(i, 'now'); rowOf(i)?.scrollIntoView({ block: 'nearest' });
-      await playPcm(pcm, gapAfter(segs[i]), segs[i].text);
+      // 8) 여러 문장이면 파형 칸에 '2/5 · 문장' 처럼 지금 읽는 위치를 보여 줌
+      await playPcm(pcm, gapAfter(segs[i]), segs.length > 1 ? `${i + 1}/${segs.length} · ${segs[i].text}` : segs[i].text);
       mark(i, 'now', false);
       if (my !== runId) return;
     }
-  } catch (e) { report(e); }
+  } catch (e) { if (my === runId) setPreparing(null); report(e); }
 }
 // 다시 뽑기: 새 시드로 만들고, 이전 것은 후보로 남김(최근 3개)
 async function reroll(i) {
@@ -841,7 +961,7 @@ function stopAll() {
   const wasBuilding = !!buildCtl;
   newRun(); buildCtl?.abort();
   el.nowText.textContent = '';
-  if (wasBuilding) setStatus(t('st.stopped'), 'ok'); else readyStatus();
+  if (wasBuilding) notify(t('st.stopped'), 'ok'); else readyStatus();
   idleWave();
 }
 // 아직 아무것도 재생하지 않았으면 파형 칸에 안내
@@ -870,6 +990,8 @@ async function buildAll(labelKey) {
       const row = segs[i] === list[i] ? i : -1;
       if (row >= 0) mark(row, 'busy');
       try { parts.push(await synth(list[i].text, optsFor(list[i]), sig)); } finally { if (row >= 0) mark(row, 'busy', false); }
+      // 멈춤과 거의 같은 때 문장 하나가 끝나도, 진행 문구가 '멈췄습니다' 안내를 덮지 않게 여기서 끝냄
+      if (sig.aborted) throw new DOMException('cancelled', 'AbortError');
       if (row >= 0) markDone(row);
       doneChars += list[i].text.length;
       const frac = doneChars / total;
@@ -955,14 +1077,14 @@ function insertTag(tag) {
   const ta = el.text; const pos = ta.selectionStart;
   const sb = plain(ta.value.slice(0, pos).split(/[.!?…。！？।؟\n]/).pop());
   const sa = plain(ta.value.slice(pos).split(/[.!?…。！？।؟\n]/)[0]);
-  if (sb && sa) setStatus(t('tag.mid'));
-  else if (!TAG_LANGS.includes(el.lang.value) && el.tagMode.value === 'auto') setStatus(t('tag.stripLang'));
+  if (sb && sa) notify(t('tag.mid'));
+  else if (!TAG_LANGS.includes(el.lang.value) && el.tagMode.value === 'auto') notify(t('tag.stripLang'));
 }
 // 쉼 넣기: [1초]/[1s] 를 넣고 숫자를 선택해 두어 바로 고쳐 쓸 수 있게 함
 function insertPause() {
   const at = insertAtCursor(t('pause.token'));
   el.text.setSelectionRange(at + 1, at + 2);
-  setStatus(t('pause.done'));
+  notify(t('pause.done'));
 }
 function renderTagbar() {
   const keep = (b) => { b.addEventListener('mousedown', (e) => e.preventDefault()); return b; }; // 누를 때 편집기 커서 위치 유지
@@ -1062,12 +1184,12 @@ async function loadProject(p, name) {
     dict = [...m.values()]; store.set(DICT_KEY, dict); compileDict(); renderDict();
   }
   replaceText(0, el.text.value.length, String(p.text || ''));
-  setStatus(t('st.projOpened', { name }));
+  notify(t('st.projOpened', { name }));
 }
 el.file.onchange = async () => {
   const f = el.file.files[0]; el.file.value = '';
   if (!f) return;
-  if (f.size > 3_000_000) { setStatus(t('st.tooBig'), 'error'); return; }
+  if (f.size > 3_000_000) { notify(t('st.tooBig'), 'error'); return; }
   let txt = (await f.text()).replace(/\r\n?/g, '\n');
   if (/\.json$/i.test(f.name) || /^\s*\{/.test(txt)) {
     let p = null; try { p = JSON.parse(txt); } catch (_) { /* 글로 취급 */ }
@@ -1083,14 +1205,14 @@ el.file.onchange = async () => {
   const v = el.text.value;
   if (how === 'append') { const base = v.replace(/\s+$/, ''); replaceText(base.length, v.length, `\n\n${txt}`); }
   else replaceText(0, v.length, txt);
-  setStatus(t('st.opened', { name: f.name, how: how === 'append' ? t('st.appended') : '' }));
+  notify(t('st.opened', { name: f.name, how: how === 'append' ? t('st.appended') : '' }));
 };
 el.saveProject.onclick = saveProject;
 el.clearText.onclick = async () => {
   if (!el.text.value) return;
   if ((await ask(t('ask.clear.title'), t('ask.clear.msg'), [['', t('ask.cancel')], ['clear', t('ask.clearBtn'), 'danger']])) !== 'clear') return;
   replaceText(0, el.text.value.length, '');
-  setStatus(t('st.cleared'));
+  notify(t('st.cleared'));
 };
 
 /* ================= 읽기 사전 화면 ================= */
@@ -1131,12 +1253,20 @@ function closeSheet() { el.settings.classList.remove('open'); el.sheetBackdrop.h
 el.openSettings.onclick = () => (el.settings.classList.contains('open') ? closeSheet() : openSheet());
 el.closeSettings.onclick = closeSheet;
 el.sheetBackdrop.onclick = closeSheet;
-if (isSheet()) for (const d of el.settings.querySelectorAll('details')) d.open = d === el.settings.querySelector('details');
+const OPEN_KEY = 'tts-studio:open';
+const groups = [...el.settings.querySelectorAll('details')];
+if (isSheet()) groups.forEach((d, i) => { d.open = i === 0; }); // 휴대폰 시트는 첫 묶음만
+else {
+  const saved = store.get(OPEN_KEY, null);
+  if (Array.isArray(saved)) groups.forEach((d, i) => { if (saved[i] != null) d.open = !!saved[i]; });
+}
+for (const d of groups) d.addEventListener('toggle', () => { if (!isSheet()) store.set(OPEN_KEY, groups.map((x) => x.open)); });
 
 /* ================= 화면 모드: 간단 / 전문가 ================= */
 function applyModeTexts() {
   for (const b of el.modeSwitch.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === root.dataset.mode));
   el.text.placeholder = t(isSimple() ? 'ph.simple' : 'ph.pro');
+  el.wavLabel.textContent = t(isSimple() ? 'wav.simple' : 'wav.short');
   syncPlayBtn();
 }
 function setMode(mode) {
@@ -1201,6 +1331,7 @@ for (const k of SET_KEYS) el[k].addEventListener('input', () => { showOutputs();
 el.qLang.onchange = () => { el.lang.value = el.qLang.value; el.lang.dispatchEvent(new Event('input')); };
 el.qVoice.onchange = () => { el.voice.value = el.qVoice.value; el.voice.dispatchEvent(new Event('input')); };
 el.qPreview.onclick = () => el.preview.click();
+el.qSpeed.onchange = () => { el.speed.value = el.qSpeed.value; el.speed.dispatchEvent(new Event('input')); };
 el.norm.onchange = save;
 el.dice.onclick = () => { el.seed.value = String(Math.floor(Math.random() * 1000000)); el.seed.dispatchEvent(new Event('input')); };
 el.resetSet.onclick = () => { applySettings(DEFAULTS); el.norm.checked = false; save(); renderSegs(); };

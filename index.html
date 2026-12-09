@@ -63,6 +63,8 @@
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M16 4.2a3.2 3.2 0 0 1 0 6.2M21 20a6 6 0 0 0-3.5-5.5"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-spinner" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5" stroke-width="2.4"/></symbol>
     <symbol id="i-pausemark" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-theme-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-theme-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
@@ -102,7 +104,7 @@
           <div class="fields">
             <label class="f"><span data-i18n="f.lang">언어</span><select id="lang"></select></label>
             <label class="f"><span data-i18n="f.voice">목소리</span>
-              <span class="row"><select id="voice"></select><button id="preview" class="icon boxed" type="button" data-i18n-title="preview.title" data-i18n-aria="preview.aria"><svg class="ic"><use href="#i-play"/></svg></button></span>
+              <span class="row"><select id="voice"></select><button id="preview" class="icon boxed" type="button" data-i18n-title="preview.title" data-i18n-aria="preview.aria"><svg class="ic"><use href="#i-speaker"/></svg></button></span>
             </label>
             <label class="f"><span data-i18n="f.age">나이</span>
               <select id="age"><option value="child" data-i18n="age.child">아이</option><option value="normal" selected data-i18n="age.normal">보통</option><option value="adult" data-i18n="age.adult">어른</option><option value="old" data-i18n="age.old">노인</option></select>
@@ -115,7 +117,7 @@
           </div>
         </details>
 
-        <details open>
+        <details>
           <summary data-i18n="grp.sound">소리</summary>
           <div class="fields">
             <label class="f r"><span data-i18n="f.speed">빠르기</span><input id="speed" type="range" min="0.5" max="2" step="0.05" value="1"><output id="speedOut"></output></label>
@@ -147,7 +149,7 @@
           </div>
         </details>
 
-        <details open>
+        <details>
           <summary data-i18n="grp.output">출력</summary>
           <div class="fields">
             <label class="f r"><span data-i18n="f.gap">문장 쉼</span><input id="gap" type="range" min="0" max="3000" step="50" value="300"><output id="gapOut"></output></label>
@@ -191,7 +193,8 @@
         <span class="quick simple-only">
           <select id="qLang" data-i18n-aria="f.lang"></select>
           <select id="qVoice" data-i18n-aria="f.voice"></select>
-          <button id="qPreview" class="icon boxed" type="button" data-i18n-title="preview.title" data-i18n-aria="preview.aria"><svg class="ic"><use href="#i-play"/></svg></button>
+          <select id="qSpeed" data-i18n-aria="f.speed"></select>
+          <button id="qPreview" class="btn preview-btn" type="button" data-i18n-title="preview.title"><svg class="ic"><use href="#i-speaker"/></svg><span data-i18n="preview.short">미리 듣기</span></button>
         </span>
         <label class="btn file-btn" data-i18n-title="open.title"><svg class="ic"><use href="#i-folder"/></svg><span data-i18n="open">열기</span><input id="file" type="file" accept=".txt,.md,.srt,.vtt,.json,text/plain,application/json"></label>
         <button id="saveProject" class="btn pro-only" type="button" data-i18n-title="save.title"><svg class="ic"><use href="#i-save"/></svg><span data-i18n="save">저장</span></button>
@@ -200,11 +203,23 @@
         <span class="sep pro-only"></span>
         <span id="tagbar" class="tagbar pro-only" data-i18n-aria="tagbar"></span>
       </div>
+      <!-- 음성 엔진 준비 상태(처음 모델 받기 진행 · 실패 안내) -->
+      <div id="loadCard" class="load-card" role="status" aria-live="polite" hidden>
+        <div class="load-row"><span id="loadMsg" class="load-msg"></span><button id="loadRetry" type="button" hidden data-i18n="err.retry">다시 시도</button></div>
+        <div id="loadDetail" class="load-detail"></div>
+        <div class="load-bar"><div id="loadBar"></div></div>
+      </div>
       <div class="editor-body">
         <textarea id="text" spellcheck="false"></textarea>
+        <!-- 글 언어와 설정 언어가 다를 때 안내 -->
+        <div id="langHint" class="lang-hint" hidden>
+          <span id="langHintMsg"></span>
+          <button id="langHintBtn" type="button" class="primary" data-i18n="lang.switch">바꾸기</button>
+          <button id="langHintClose" class="icon" type="button" data-i18n-aria="close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
         <div id="cast" class="cast pro-only" hidden></div>
       </div>
-      <div class="status-line"><span id="count"></span><span id="cursorInfo" class="pro-only"></span></div>
+      <div class="status-line"><span><span id="count"></span><button id="exampleBtn" type="button" class="link" hidden data-i18n="example.btn">예시 문장 넣기</button></span><span id="cursorInfo" class="pro-only"></span></div>
     </main>
 
     <!-- 문장 목록 (전문가 모드) -->
@@ -230,7 +245,7 @@
     </div>
     <div class="wave-wrap"><canvas id="wave" height="40"></canvas><div id="nowText" class="now-text"></div></div>
     <div class="exports">
-      <button id="saveWav" class="primary" type="button" data-i18n-title="wav.title"><svg class="ic"><use href="#i-download"/></svg><span>WAV</span></button>
+      <button id="saveWav" class="primary" type="button" data-i18n-title="wav.title"><svg class="ic"><use href="#i-download"/></svg><span id="wavLabel">WAV</span></button>
       <button id="saveSrt" class="pro-only" type="button" data-i18n-title="srt.title">SRT</button>
       <button id="saveZip" class="pro-only" type="button" data-i18n-title="zip.title">ZIP</button>
     </div>
@@ -240,6 +255,9 @@
 
   <!-- 간단 모드: 더 많은 기능 안내 -->
   <p class="simple-foot simple-only"><span data-i18n="simple.more">문장별 다듬기 · 대본 · 자막 · 읽기 사전이 필요하면</span> <button id="toPro" type="button" class="link" data-i18n="simple.toPro">전문가 모드로 →</button></p>
+
+  <!-- 알림(저장했음·오류 등, 몇 초 뒤 사라짐) -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- 확인 창(파일 열기 등) -->
   <dialog id="ask" class="help ask">
