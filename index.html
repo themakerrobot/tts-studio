@@ -6,9 +6,9 @@
   <title>TTS Studio</title>
   <meta name="description" content="브라우저 안에서 만드는 31개 언어 음성 합성 도구. 글 하나를 바로 듣고 WAV 로 저장하거나, 문장별로 다듬어 WAV·SRT·ZIP 으로 내보냅니다. / In-browser text-to-speech for 31 languages.">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%232563eb'/%3E%3Cpath d='M18 26v12M26 20v24M34 14v36M42 22v20M50 28v8' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#edf0f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1213" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b7a70'/%3E%3Cpath d='M18 26v12M26 20v24M34 14v36M42 22v20M50 28v8' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
   <!-- 홈 화면에 추가(앱처럼 설치) -->
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -40,6 +40,8 @@
   </script>
   <!-- 음성 엔진(onnxruntime-web)은 jsDelivr 에서 먼저 받음(안 되면 같은 사이트 vendor/ort/). 미리 연결해 둠 -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <!-- 글꼴: Wanted Sans(가변, 쓰는 글자 범위만 나눠 받음, SIL OFL 1.1). 못 받으면 기기 글꼴로 보임 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -88,9 +90,6 @@
   </header>
 
   <div class="app">
-    <!-- 간단 모드 안내 -->
-    <p class="simple-intro simple-only" data-i18n="simple.intro">글을 쓰고 ▶ 를 누르면 읽어 줍니다. 마음에 들면 WAV 로 저장하세요.</p>
-
     <!-- 설정 (전문가 모드. PC: 왼쪽 칸 / 모바일: 아래에서 올라오는 시트) -->
     <aside id="settings" class="settings pane" data-i18n-aria="set.title">
       <div class="pane-head">
@@ -254,7 +253,7 @@
   </footer>
 
   <!-- 간단 모드: 더 많은 기능 안내 -->
-  <p class="simple-foot simple-only"><span data-i18n="simple.more">문장별 다듬기 · 대본 · 자막 · 읽기 사전이 필요하면</span> <button id="toPro" type="button" class="link" data-i18n="simple.toPro">전문가 모드로 →</button></p>
+  <p class="simple-foot simple-only"><span data-i18n="simple.more">문장마다 다듬거나 대본·자막·읽기 사전을 쓰려면</span> <button id="toPro" type="button" class="link" data-i18n="simple.toPro">전문가 모드 열기</button></p>
 
   <!-- 알림(저장했음·오류 등, 몇 초 뒤 사라짐) -->
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

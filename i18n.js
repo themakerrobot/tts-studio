@@ -8,9 +8,8 @@ const D = {
     'theme.title': '화면 테마: {name} (누르면 바뀜)', 'theme.auto': '자동', 'theme.light': '밝게', 'theme.dark': '어둡게',
     'help.btn': '단축키·안내 (?)', 'ai.badge': 'AI 음성', 'ai.title': '모든 음성은 AI(Supertonic 3)가 이 기기 안에서 만든 것입니다',
 
-    'simple.intro': '글을 쓰고 ▶ 를 누르면 읽어 줍니다. 마음에 들면 WAV 로 저장하세요.',
-    'simple.more': '문장별 다듬기 · 대본 · 자막 · 읽기 사전이 필요하면',
-    'simple.toPro': '전문가 모드로 →',
+    'simple.more': '문장마다 다듬거나 대본·자막·읽기 사전을 쓰려면',
+    'simple.toPro': '전문가 모드 열기',
     'simple.play': '처음부터 듣기 (재생 중에는 일시정지)',
     'ph.simple': '여기에 읽을 글을 쓰거나 붙여 넣으세요.',
     'ph.pro': "여기에 글을 쓰거나 붙여 넣으세요.\n\n• Ctrl+Enter  커서가 있는 문장(또는 선택한 글) 듣기\n• Ctrl+Shift+Enter  커서부터 끝까지 듣기\n• Esc  멈춤 · Ctrl+S  WAV 저장 · Alt+1~0  표현 태그\n• [1초] 처럼 쓰면 그 자리에서 쉼 · 빈 줄 = 문단 쉼\n• 대본 모드: '이름: 대사' · .srt 자막은 자막 시간에 맞춰 내보냄",
@@ -135,9 +134,8 @@ const D = {
     'theme.title': 'Theme: {name} (click to change)', 'theme.auto': 'Auto', 'theme.light': 'Light', 'theme.dark': 'Dark',
     'help.btn': 'Shortcuts & tips (?)', 'ai.badge': 'AI voice', 'ai.title': 'All audio is AI-generated (Supertonic 3) on this device',
 
-    'simple.intro': 'Type your text and press ▶ to hear it. Save it as WAV when you like it.',
-    'simple.more': 'Need per-sentence editing, scripts, subtitles or a pronunciation dictionary?',
-    'simple.toPro': 'Switch to Pro →',
+    'simple.more': 'To edit sentence by sentence, or use scripts, subtitles and the pronunciation dictionary,',
+    'simple.toPro': 'open Pro mode',
     'simple.play': 'Play from the start (pauses while playing)',
     'ph.simple': 'Type or paste the text to read here.',
     'ph.pro': "Type or paste text here.\n\n• Ctrl+Enter  play the sentence at the cursor (or the selection)\n• Ctrl+Shift+Enter  play from the cursor to the end\n• Esc  stop · Ctrl+S  save WAV · Alt+1~0  expression tags\n• Write [1s] for a pause there · blank line = paragraph pause\n• Script mode: 'Name: line' · .srt subtitles keep their timing",

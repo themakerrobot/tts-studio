@@ -8,6 +8,9 @@
 //    → 한 번 받은 기기는 CDN 이 끊기거나 막혀도 계속 동작. 주소는 tts.js 의 ORT_CDN 과 같아야 함
 const APP_CACHE = 'tts-studio-app';
 const ORT_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
+// 글꼴(Wanted Sans, 버전 고정)도 같은 방식으로 보관 → 오프라인에서도 같은 글꼴
+const FONT_CDN = 'https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/';
+const CACHE_FIRST = [ORT_CDN, FONT_CDN];
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
@@ -22,7 +25,7 @@ const withIsolation = (res) => {
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method === 'GET' && req.url.startsWith(ORT_CDN)) {
+  if (req.method === 'GET' && CACHE_FIRST.some((p) => req.url.startsWith(p))) {
     e.respondWith((async () => {
       const hit = await caches.match(req.url, { cacheName: APP_CACHE });
       if (hit) return hit;
