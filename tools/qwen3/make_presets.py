@@ -222,6 +222,7 @@ def design(presets, takes, langs):
                     text=text_for(p, lang), language=LANG_NAME[lang], instruct=instruct_for(p, lang))
                 sf.write(d / f"{TAKE_PREFIX[lang]}{k}.wav", wavs[0], sr)
                 print(f"[design] {p['id']} {lang} 후보 {k}: {len(wavs[0]) / sr:.1f}s")
+        write_takes_page()  # 프리셋 하나 끝날 때마다 갱신 → 다 끝나기 전에도 들어 볼 수 있음
     free(model)
     write_takes_page()
     print(f"\n후보를 비교해 들으세요: {(WORK / 'takes.html').resolve()}")
