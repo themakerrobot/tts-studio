@@ -4,7 +4,6 @@
   "ko",
   "en"
  ],
- "pending": true,
  "voices": [
   {
    "id": "kid_girl",
@@ -16,7 +15,21 @@
     "ko": "Korean girl, about 8 years old, bright and cheerful, clear articulation, high pitch, lively pace",
     "en": "American girl, about 8 years old, bright and cheerful, clear articulation, high pitch, lively pace, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "kid_girl/ref_ko.wav",
+     "text": "안녕! 나는 오늘 로봇이랑 같이 과학 실험을 할 거야. 정말 신난다!"
+    },
+    "en": {
+     "audio": "kid_girl/ref_en.wav",
+     "text": "Hi! Today I'm doing a science experiment with my robot. It's so exciting!"
+    }
+   },
+   "previews": {
+    "ko": "kid_girl/preview_ko.wav",
+    "en": "kid_girl/preview_en.wav"
+   }
   },
   {
    "id": "kid_boy",
@@ -28,7 +41,21 @@
     "ko": "Korean boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation",
     "en": "American boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "kid_boy/ref_ko.wav",
+     "text": "우와, 이 로봇 진짜 말을 하네? 나도 한번 만들어 보고 싶어!"
+    },
+    "en": {
+     "audio": "kid_boy/ref_en.wav",
+     "text": "Wow, this robot can really talk? I want to build one too!"
+    }
+   },
+   "previews": {
+    "ko": "kid_boy/preview_ko.wav",
+    "en": "kid_boy/preview_en.wav"
+   }
   },
   {
    "id": "teen_girl",
@@ -40,7 +67,21 @@
     "ko": "Korean teenage girl, about 16 years old, friendly and confident, natural conversational tone, medium-high pitch",
     "en": "American teenage girl, about 16 years old, friendly and confident, natural conversational tone, medium-high pitch, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "teen_girl/ref_ko.wav",
+     "text": "오늘 동아리에서 만든 로봇을 소개할게요. 생각보다 훨씬 똑똑해요."
+    },
+    "en": {
+     "audio": "teen_girl/ref_en.wav",
+     "text": "Let me show you the robot our club built. It's way smarter than you'd think."
+    }
+   },
+   "previews": {
+    "ko": "teen_girl/preview_ko.wav",
+    "en": "teen_girl/preview_en.wav"
+   }
   },
   {
    "id": "teen_boy",
@@ -52,7 +93,21 @@
     "ko": "Korean teenage boy, about 16 years old, relaxed and friendly, slightly low voice, casual but clear",
     "en": "American teenage boy, about 16 years old, relaxed and friendly, slightly low voice, casual but clear, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "teen_boy/ref_ko.wav",
+     "text": "이번 대회에 나가려고 친구들이랑 코딩을 계속 연습하고 있어요."
+    },
+    "en": {
+     "audio": "teen_boy/ref_en.wav",
+     "text": "My friends and I keep practicing our coding for the competition."
+    }
+   },
+   "previews": {
+    "ko": "teen_boy/preview_ko.wav",
+    "en": "teen_boy/preview_en.wav"
+   }
   },
   {
    "id": "teacher_f",
@@ -64,7 +119,21 @@
     "ko": "Korean woman in her 30s, calm and warm teacher voice, slow and very clear, gentle and encouraging",
     "en": "American woman in her 30s, calm and warm teacher voice, slow and very clear, gentle and encouraging, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "teacher_f/ref_ko.wav",
+     "text": "자, 오늘은 소리가 어떻게 만들어지는지 함께 알아볼 거예요. 천천히 따라와 보세요."
+    },
+    "en": {
+     "audio": "teacher_f/ref_en.wav",
+     "text": "All right, today we'll find out how sound is made. Follow along slowly."
+    }
+   },
+   "previews": {
+    "ko": "teacher_f/preview_ko.wav",
+    "en": "teacher_f/preview_en.wav"
+   }
   },
   {
    "id": "teacher_m",
@@ -76,7 +145,21 @@
     "ko": "Korean man in his 30s, kind and patient teacher voice, medium pitch, clear and steady pace",
     "en": "American man in his 30s, kind and patient teacher voice, medium pitch, clear and steady pace, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "teacher_m/ref_ko.wav",
+     "text": "좋아요, 잘했어요. 이번에는 센서 값을 화면에 직접 띄워 볼게요."
+    },
+    "en": {
+     "audio": "teacher_m/ref_en.wav",
+     "text": "Good, well done. Now let's show the sensor values on the screen."
+    }
+   },
+   "previews": {
+    "ko": "teacher_m/preview_ko.wav",
+    "en": "teacher_m/preview_en.wav"
+   }
   },
   {
    "id": "news_f",
@@ -88,7 +171,21 @@
     "ko": "Korean female news anchor in her 30s, crisp and professional, neutral tone, precise articulation",
     "en": "American female news anchor in her 30s, crisp and professional, neutral tone, precise articulation, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "news_f/ref_ko.wav",
+     "text": "오늘의 소식입니다. 전국 학교에서 인공지능 교육이 새롭게 시작됩니다."
+    },
+    "en": {
+     "audio": "news_f/ref_en.wav",
+     "text": "Here is today's news. Schools across the country are starting new AI classes."
+    }
+   },
+   "previews": {
+    "ko": "news_f/preview_ko.wav",
+    "en": "news_f/preview_en.wav"
+   }
   },
   {
    "id": "news_m",
@@ -100,7 +197,21 @@
     "ko": "Korean male news anchor in his 40s, authoritative and clear, steady pace, low-medium pitch",
     "en": "American male news anchor in his 40s, authoritative and clear, steady pace, low-medium pitch, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "news_m/ref_ko.wav",
+     "text": "다음 소식입니다. 교육용 로봇을 활용한 수업이 점점 늘고 있습니다."
+    },
+    "en": {
+     "audio": "news_m/ref_en.wav",
+     "text": "In other news, more and more classes are using educational robots."
+    }
+   },
+   "previews": {
+    "ko": "news_m/preview_ko.wav",
+    "en": "news_m/preview_en.wav"
+   }
   },
   {
    "id": "narrator_m",
@@ -112,7 +223,21 @@
     "ko": "Korean man in his 40s, deep and resonant documentary narrator, slow measured pace, low pitch",
     "en": "American man in his 40s, deep and resonant documentary narrator, slow measured pace, low pitch, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "narrator_m/ref_ko.wav",
+     "text": "아주 먼 옛날, 사람들은 별을 보며 길을 찾았습니다. 오늘 우리는 그 이야기를 따라가 봅니다."
+    },
+    "en": {
+     "audio": "narrator_m/ref_en.wav",
+     "text": "Long ago, people found their way by the stars. Today, we follow that story."
+    }
+   },
+   "previews": {
+    "ko": "narrator_m/preview_ko.wav",
+    "en": "narrator_m/preview_en.wav"
+   }
   },
   {
    "id": "narrator_f",
@@ -124,7 +249,21 @@
     "ko": "Korean woman in her 40s, soft and soothing storyteller, slow pace, warm and gentle tone",
     "en": "American woman in her 40s, soft and soothing storyteller, slow pace, warm and gentle tone, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "narrator_f/ref_ko.wav",
+     "text": "깊은 숲속 작은 마을에, 노래를 좋아하는 로봇 하나가 살고 있었어요."
+    },
+    "en": {
+     "audio": "narrator_f/ref_en.wav",
+     "text": "In a small village deep in the forest, there lived a robot who loved to sing."
+    }
+   },
+   "previews": {
+    "ko": "narrator_f/preview_ko.wav",
+    "en": "narrator_f/preview_en.wav"
+   }
   },
   {
    "id": "mc_f",
@@ -136,7 +275,21 @@
     "ko": "Korean woman in her 20s, energetic event host, bright smile in the voice, fast lively pace, high energy",
     "en": "American woman in her 20s, energetic event host, bright smile in the voice, fast lively pace, high energy, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "mc_f/ref_ko.wav",
+     "text": "여러분, 반갑습니다! 지금부터 신나는 로봇 경연 대회를 시작하겠습니다!"
+    },
+    "en": {
+     "audio": "mc_f/ref_en.wav",
+     "text": "Hello, everyone! Let's get the robot contest started!"
+    }
+   },
+   "previews": {
+    "ko": "mc_f/preview_ko.wav",
+    "en": "mc_f/preview_en.wav"
+   }
   },
   {
    "id": "mc_m",
@@ -148,7 +301,21 @@
     "ko": "Korean man in his 20s, energetic and upbeat host, strong projection, lively rhythm",
     "en": "American man in his 20s, energetic and upbeat host, strong projection, lively rhythm, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "mc_m/ref_ko.wav",
+     "text": "자, 준비됐나요? 첫 번째 팀의 로봇이 지금 출발합니다!"
+    },
+    "en": {
+     "audio": "mc_m/ref_en.wav",
+     "text": "Are you ready? The first team's robot is starting now!"
+    }
+   },
+   "previews": {
+    "ko": "mc_m/preview_ko.wav",
+    "en": "mc_m/preview_en.wav"
+   }
   },
   {
    "id": "grandma",
@@ -160,7 +327,21 @@
     "ko": "Korean grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice",
     "en": "American grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "grandma/ref_ko.wav",
+     "text": "옛날 옛적에, 호랑이 담배 피우던 시절에 말이다. 할머니가 재미있는 이야기 하나 해 줄게."
+    },
+    "en": {
+     "audio": "grandma/ref_en.wav",
+     "text": "Once upon a time, long, long ago. Let grandma tell you a fun story."
+    }
+   },
+   "previews": {
+    "ko": "grandma/preview_ko.wav",
+    "en": "grandma/preview_en.wav"
+   }
   },
   {
    "id": "grandpa",
@@ -172,7 +353,21 @@
     "ko": "Korean grandfather in his 70s, calm and wise, slightly hoarse, slow and deliberate speech",
     "en": "American grandfather in his 70s, calm and wise, slightly hoarse, slow and deliberate speech, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "grandpa/ref_ko.wav",
+     "text": "허허, 그래 그래. 천천히 하나씩 해 보면 다 할 수 있는 거란다."
+    },
+    "en": {
+     "audio": "grandpa/ref_en.wav",
+     "text": "Well, well. If you take it one step at a time, you can do anything."
+    }
+   },
+   "previews": {
+    "ko": "grandpa/preview_ko.wav",
+    "en": "grandpa/preview_en.wav"
+   }
   },
   {
    "id": "robot_friend",
@@ -184,7 +379,21 @@
     "ko": "Friendly robot assistant, gender-neutral young voice, bright and polite, even rhythm, slightly synthetic but warm",
     "en": "Friendly robot assistant, gender-neutral young voice, bright and polite, even rhythm, slightly synthetic but warm, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "robot_friend/ref_ko.wav",
+     "text": "안녕하세요! 저는 여러분의 학습 도우미 로봇이에요. 무엇이든 물어보세요."
+    },
+    "en": {
+     "audio": "robot_friend/ref_en.wav",
+     "text": "Hello! I'm your learning helper robot. Ask me anything."
+    }
+   },
+   "previews": {
+    "ko": "robot_friend/preview_ko.wav",
+    "en": "robot_friend/preview_en.wav"
+   }
   },
   {
    "id": "calm_guide",
@@ -196,7 +405,21 @@
     "ko": "Korean woman in her 30s, calm and reassuring guide voice, soft, slow, very clear for instructions",
     "en": "American woman in her 30s, calm and reassuring guide voice, soft, slow, very clear for instructions, native American English accent"
    },
-   "pending": true
+   "en_source": "design",
+   "refs": {
+    "ko": {
+     "audio": "calm_guide/ref_ko.wav",
+     "text": "안내해 드리겠습니다. 전원 버튼을 길게 누른 뒤, 초록 불이 켜질 때까지 기다려 주세요."
+    },
+    "en": {
+     "audio": "calm_guide/ref_en.wav",
+     "text": "Here's how. Press and hold the power button, then wait for the green light."
+    }
+   },
+   "previews": {
+    "ko": "calm_guide/preview_ko.wav",
+    "en": "calm_guide/preview_en.wav"
+   }
   }
  ]
 }

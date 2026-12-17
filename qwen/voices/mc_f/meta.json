@@ -1,0 +1,36 @@
+{
+ "id": "mc_f",
+ "name": {
+  "ko": "진행자 · 밝은 여성",
+  "en": "Host, bright female"
+ },
+ "instruct": {
+  "ko": "Korean woman in her 20s, energetic event host, bright smile in the voice, fast lively pace, high energy",
+  "en": "American woman in her 20s, energetic event host, bright smile in the voice, fast lively pace, high energy, native American English accent"
+ },
+ "take": {
+  "ko": 1,
+  "en": 1
+ },
+ "en_source": "design",
+ "refs": {
+  "ko": {
+   "audio": "ref_ko.wav",
+   "text": "여러분, 반갑습니다! 지금부터 신나는 로봇 경연 대회를 시작하겠습니다!"
+  },
+  "en": {
+   "audio": "ref_en.wav",
+   "text": "Hello, everyone! Let's get the robot contest started!"
+  }
+ },
+ "previews": {
+  "ko": "preview_ko.wav",
+  "en": "preview_en.wav"
+ },
+ "preview_text": {
+  "ko": "안녕하세요. 이 목소리로 여러분의 글을 읽어 드릴게요. 천천히 들어 보세요.",
+  "en": "Hello! I will read your text in this voice. Take a listen."
+ },
+ "design_model": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+ "clone_model": "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+}

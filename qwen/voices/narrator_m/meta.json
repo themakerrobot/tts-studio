@@ -1,0 +1,36 @@
+{
+ "id": "narrator_m",
+ "name": {
+  "ko": "해설 · 낮은 남성",
+  "en": "Narrator, deep male"
+ },
+ "instruct": {
+  "ko": "Korean man in his 40s, deep and resonant documentary narrator, slow measured pace, low pitch",
+  "en": "American man in his 40s, deep and resonant documentary narrator, slow measured pace, low pitch, native American English accent"
+ },
+ "take": {
+  "ko": 1,
+  "en": 1
+ },
+ "en_source": "design",
+ "refs": {
+  "ko": {
+   "audio": "ref_ko.wav",
+   "text": "아주 먼 옛날, 사람들은 별을 보며 길을 찾았습니다. 오늘 우리는 그 이야기를 따라가 봅니다."
+  },
+  "en": {
+   "audio": "ref_en.wav",
+   "text": "Long ago, people found their way by the stars. Today, we follow that story."
+  }
+ },
+ "previews": {
+  "ko": "preview_ko.wav",
+  "en": "preview_en.wav"
+ },
+ "preview_text": {
+  "ko": "안녕하세요. 이 목소리로 여러분의 글을 읽어 드릴게요. 천천히 들어 보세요.",
+  "en": "Hello! I will read your text in this voice. Take a listen."
+ },
+ "design_model": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+ "clone_model": "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+}
