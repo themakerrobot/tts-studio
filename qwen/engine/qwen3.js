@@ -1,6 +1,6 @@
 // Qwen3-TTS 0.6B 브라우저 엔진 (화면 쪽). 실제 계산은 worker.js(CrispASR WASM)가 함.
 // qwen.js 와의 약속:
-//   createQwen3({ base, model, urls?, onProgress })  (urls: 시험용으로 모델 주소를 바꿀 때) → { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal }) }
+//   createQwen3({ base, model, urls?, maxThreads?, onProgress })  (urls: 시험용으로 모델 주소를 바꿀 때, maxThreads: 휴대폰은 4) → { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal }) }
 //   synthesize 는 { pcm: Float32Array, sampleRate } 를 돌려줌
 // 긴 글은 문장으로 나눠 하나씩 읽고 사이에 짧은 쉼을 넣음(멈추기는 문장 사이에서 됨)
 const SAMPLE_RATE = 24000;
@@ -79,7 +79,7 @@ export async function isCached(model = 'q4') {
   } catch (_) { return false; }
 }
 
-export async function createQwen3({ base, model = 'q4', urls = null, onProgress = () => {} }) {
+export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = 6, onProgress = () => {} }) {
   const worker = new Worker(new URL('worker.js', base));
   const jobs = new Map();
   let seq = 0;
@@ -102,12 +102,16 @@ export async function createQwen3({ base, model = 'q4', urls = null, onProgress 
     worker.postMessage({ id, type, ...data }, transfer);
   });
 
-  const threads = Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 1));
+  const threads = Math.max(2, Math.min(maxThreads, (navigator.hardwareConcurrency || 4) - 1));
   let loaded = null;
   return {
     threads,
     load() {
-      loaded ||= call('load', { urls: urls || { model: MODELS[model].model, codec: MODELS.codec.url }, threads })
+      loaded ||= call('load', {
+        urls: urls || { model: MODELS[model].model, codec: MODELS.codec.url },
+        sizes: { model: MODELS[model].bytes, codec: MODELS.codec.bytes },
+        threads,
+      })
         .catch((e) => { loaded = null; throw e; });
       return loaded;
     },

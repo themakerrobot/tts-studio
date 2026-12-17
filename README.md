@@ -172,7 +172,7 @@ Mac 은 `Ctrl` 대신 `⌘`, `Alt` 대신 `⌥` 입니다.
 | GPU 서버 연결 | NVIDIA GPU PC 에서 `tools/qwen3/server.py` 실행 | 빠름 | 됨 |
 
 - 브라우저 엔진은 [CrispASR](https://github.com/CrispStrobe/CrispASR)(MIT)를 WebAssembly 로 빌드한 것입니다(`qwen/engine/`). 긴 글은 짧게 나눠 차례로 읽습니다.
-- 모델이 커서 합성은 PC 전용입니다. 휴대폰에서는 미리 듣기만 됩니다.
+- **휴대폰**: Android 는 실험 기능으로 합성할 수 있습니다. 메모리를 약 2.6GB 쓰므로 RAM 8GB 이상 기기를 권장하고, 문장 하나에 1분 넘게 걸릴 수 있습니다. 메모리가 부족하면 페이지가 닫힙니다(다음에 열 때 알려 줌). iPhone·iPad 는 미리 듣기만 됩니다.
 - 시크릿 창처럼 저장이 막힌 브라우저에서는 매번 다시 받습니다.
 
 ### 프리셋 만들기 (NVIDIA GPU)

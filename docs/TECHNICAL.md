@@ -104,8 +104,10 @@
 - 모델: Hugging Face `cstr/qwen3-tts-0.6b-base-GGUF` 의 `q4_k`(533MB, 기본) 또는 `q8_0`(986MB) + `cstr/qwen3-tts-tokenizer-12hz-GGUF`(358MB). Cache Storage `tts-studio-qwen3` 에 보관.
 - 목소리: 프리셋 `ref_{lang}.wav` 를 24kHz 모노로 바꿔 넣고 `ref_{lang}.txt` 를 함께 씀(목소리 복제).
 - 글은 48자 안팎으로 나눠 차례로 합성하고 0.25초 쉼으로 이음(긴 조각은 코덱 메모리가 넘침).
-- 스레드: `max(2, min(6, hardwareConcurrency - 1))`.
-- 휴대폰은 쓰지 않음(메모리). 보이스 디자인(1.7B)은 서버 연결에서만.
+- 스레드: `max(2, min(6, hardwareConcurrency - 1))`, 휴대폰은 최대 4.
+- 메모리(Chromium 렌더러 최대 RSS, q4): 최대 약 2.6GB, 합성 중 약 2.3GB. 모델 파일은 미리 잡은 버퍼 하나에 받고(기기 저장은 `tee` 로 동시에), 가상 파일이 그 버퍼를 복사 없이 쓰며(`canOwn`), 엔진이 읽은 뒤 바로 지움. 모델을 열고 지운 다음에 코덱을 받음. 나머지는 엔진 쪽(가중치, KV 캐시 4096 칸, 코덱 F16→F32 변환본)이라 엔진 소스를 고치지 않고는 더 줄지 않음.
+- 휴대폰: Android 만 실험으로 엶(`navigator.deviceMemory` < 4 이면 막음). iPhone·iPad 는 미리 듣기만. 엔진을 쓰는 동안 `localStorage` 에 표시를 두고, 다음에 열 때 남아 있으면 페이지가 강제로 닫혔던 것으로 보고 알림.
+- 보이스 디자인(1.7B)은 서버 연결에서만.
 
 ## 로컬 실행
 ```

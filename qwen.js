@@ -2,7 +2,7 @@
 // 엔진(먼저 되는 것을 씀)
 //   1) GPU 서버: tools/qwen3/server.py (FastAPI). 서버 주소를 넣고 연결하면 서버의 프리셋 목록·미리 듣기·합성·디자인을 씀
 //      https 사이트에서는 http://localhost(SSH 터널)만 연결 가능(혼합 콘텐츠 차단 예외)
-//   2) 브라우저 엔진(PC): qwen/engine/ (CrispASR WASM + Qwen3-TTS 0.6B GGUF). 모델은 처음 만들 때 한 번 받아 기기에 보관.
+//   2) 브라우저 엔진(PC, Android 휴대폰은 실험): qwen/engine/ (CrispASR WASM + Qwen3-TTS 0.6B GGUF). 모델은 처음 만들 때 한 번 받아 기기에 보관.
 //      manifest.json 의 entry 모듈 약속: createQwen3({ base, model, onProgress }) →
 //        { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal, onPart }) → { pcm, sampleRate } }
 //      보이스 디자인(1.7B)은 브라우저에서 돌리기에 커서 서버에서만 씀
@@ -19,6 +19,11 @@ const STATE_KEY = 'tts-studio:qwen';
 const SERVER_KEY = 'tts-studio:qwen-server';
 const LANG_NAME = { ko: 'Korean', en: 'English' };
 const MOBILE = isMobileDevice();
+// 휴대폰: Android 만 실험으로 브라우저 엔진을 엶(메모리 약 2.6GB 필요). iPhone·iPad 는 미리 듣기만
+const IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const MOBILE_EXP = MOBILE && !IOS && /Android/i.test(navigator.userAgent);
+const LOW_MEM = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory < 4; // Chrome 이 알려 주는 대략의 RAM(GB)
+const CRASH_KEY = 'tts-studio:qwen-busy'; // 엔진을 쓰는 동안만 남는 표시. 다음에 열 때 남아 있으면 탭이 닫혔던 것
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } },
@@ -46,7 +51,7 @@ let voices = [];
 let voicesBase = SITE_VOICES;
 let engine = null;            // { kind: 'server' | 'browser', ... }
 let browserEngine = null;     // 브라우저 엔진 정보(서버를 끊었을 때 되돌아갈 곳)
-let engineState = 'checking'; // checking | off | mobile | loading | ready | error
+let engineState = 'checking'; // checking | off | mobile | lowmem | loading | ready | error
 let maxChars = 300;
 let making = null;            // { ctl, kind: 'synth' | 'design', t0, step }
 let tick = 0;
@@ -303,11 +308,13 @@ function renderCompose() {
   let note = '';
   if (making?.kind === 'synth') note = making.step || (engine?.kind === 'server' && !engine.loaded.clone ? t('q.firstLoad') : t('q.stopHint'));
   else if (engineState === 'mobile') note = t('q.make.mobile');
+  else if (engineState === 'lowmem') note = t('q.make.lowmem');
   else if (engineState === 'off' || engineState === 'error') note = t('q.make.notReady');
   else if (engineState === 'checking' || engineState === 'loading') note = t(engineState === 'loading' ? 'q.eng.loading' : 'q.eng.checking');
   else if (!v || !isReady(v)) note = t('q.make.noVoice');
   else if (!state.text.trim()) note = t('q.make.noText');
   else if (engine?.kind === 'server') note = t('q.make.server');
+  else if (engine?.kind === 'browser' && MOBILE) note = engine.cached ? t('q.make.browserMobile') : t('q.make.browserMobileFirst', { mb: engine.mb });
   else if (engine?.kind === 'browser') note = engine.cached ? t('q.make.browser') : t('q.make.browserFirst', { mb: engine.mb });
   el.qMakeNote.textContent = note;
   el.qMake.disabled = making ? making.kind !== 'synth' : engineState !== 'ready';
@@ -330,7 +337,8 @@ el.qMake.onclick = async () => {
   if (!text) { toast(t('q.make.noText'), true); el.qText.focus(); return; }
   const lang = state.lang;
   // 브라우저 엔진을 처음 쓰면 모델을 받는다고 먼저 묻기(용량이 큼)
-  if (engine.kind === 'browser' && !engine.inst && !engine.cached && !confirm(t('q.br.confirm', { mb: engine.mb }))) return;
+  if (engine.kind === 'browser' && !engine.inst && !engine.cached
+    && !confirm(t(MOBILE ? 'q.br.confirmMobile' : 'q.br.confirm', { mb: engine.mb }))) return;
   const signal = startMaking('synth');
   try {
     let blob, secs;
@@ -339,6 +347,7 @@ el.qMake.onclick = async () => {
       engine.loaded.clone = true;
     } else {
       const ref = v.refs[lang];
+      store.set(CRASH_KEY, Date.now());
       const inst = await browserInstance(signal);
       making.step = t('q.br.prep');
       const refAudio = await (await fetch(voicesBase + ref.audio)).arrayBuffer();
@@ -353,6 +362,7 @@ el.qMake.onclick = async () => {
   } catch (e) {
     if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
   } finally {
+    try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
     endMaking();
   }
 };
@@ -380,7 +390,7 @@ function renderDesign() {
   setMakeButton(el.dMake, el.dMakeLabel, 'design', '#i-wand', 'q.d.make');
   el.dMake.disabled = making ? making.kind !== 'design' : !server;
   if (making?.kind === 'design') el.dMakeNote.textContent = !engine.loaded.design ? t('q.firstLoad') : t('q.stopHint');
-  else el.dMakeNote.textContent = server ? t('q.d.server') : (MOBILE ? t('q.make.mobile') : t('q.d.notReady'));
+  else el.dMakeNote.textContent = server ? t('q.d.server') : (MOBILE ? t('q.d.mobile') : t('q.d.notReady'));
 }
 el.dInstruct.addEventListener('input', () => { state.instruct = el.dInstruct.value; persist(); });
 el.dText.addEventListener('input', () => { state.dText = el.dText.value; persist(); });
@@ -487,16 +497,17 @@ function renderEngine() {
   const [st, msg] = engine?.kind === 'server' && engineState === 'ready'
     ? ['ok', t('q.eng.server', { device: engine.device })]
     : engine?.kind === 'browser' && engineState === 'ready'
-      ? ['ok', t(engine.cached ? 'q.eng.browser' : 'q.eng.browserNew')]
+      ? (MOBILE ? ['ok', t(engine.cached ? 'q.eng.browserExp' : 'q.eng.browserExpNew')] : ['ok', t(engine.cached ? 'q.eng.browser' : 'q.eng.browserNew')])
       : {
       checking: ['load', t('q.eng.checking')], loading: ['load', t('q.eng.loading')], ready: ['ok', t('q.eng.ready')],
-      mobile: ['off', t('q.eng.mobile')], off: ['off', t('q.eng.notReady')], error: ['off', t('q.eng.notReady')],
+      mobile: ['off', t('q.eng.mobile')], lowmem: ['off', t('q.eng.lowmem')], off: ['off', t('q.eng.notReady')], error: ['off', t('q.eng.notReady')],
     }[engineState];
   if (!making) setEngine(st, msg);
   renderCompose();
 }
 async function probeBrowserEngine() {
-  if (MOBILE) { engineState = 'mobile'; return; }
+  if (MOBILE && !MOBILE_EXP) { engineState = 'mobile'; return; }
+  if (MOBILE && LOW_MEM) { engineState = 'lowmem'; return; }
   if (browserEngine) { engine = browserEngine; engineState = 'ready'; return; }
   let manifest = null;
   try {
@@ -527,7 +538,7 @@ async function browserInstance(signal) {
   const be = browserEngine;
   if (!be.inst) {
     be.inst = await be.mod.createQwen3({
-      base: be.base, model: be.model,
+      base: be.base, model: be.model, maxThreads: MOBILE ? 4 : 6,
       onProgress: (p) => {
         if (!making) return;
         const mb = (n) => Math.round(n / 1e6);
@@ -565,6 +576,13 @@ window.addEventListener('hashchange', () => {
 
 el.srvUrl.value = srvSaved.url || DEFAULT_SERVER;
 renderAll();
+// 사용자가 직접 닫거나 다른 페이지로 가면 표시를 지움(강제로 꺼질 때는 이 이벤트가 오지 않음)
+window.addEventListener('pagehide', () => { try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ } });
+// 지난번에 엔진을 쓰다 탭이 닫혔으면(메모리 부족일 가능성이 큼) 알려 줌
+if (store.get(CRASH_KEY, 0)) {
+  try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
+  setTimeout(() => toast(t(MOBILE ? 'q.br.crashedMobile' : 'q.br.crashed'), true), 800);
+}
 await loadVoices(SITE_VOICES);
 renderAll();
 // 전에 연결했던 서버가 있으면 조용히 다시 연결해 봄(안 되면 사이트 프리셋 + 브라우저 엔진)
