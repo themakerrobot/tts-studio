@@ -3,11 +3,15 @@
 
 1) design   : 1.7B VoiceDesign 으로 프리셋마다 후보를 여러 개 만듦
               → presets_work/<id>/take1.wav … , presets_work/takes.html(브라우저로 열어 비교해 듣기)
-2) finalize : 고른 후보를 0.6B Base 로 복제해, 웹에서 쓸 프리셋으로 정리
-              → voices/<id>/ref.wav(기준 녹음), ref.txt(녹음 내용), preview.wav(0.6B 로 읽은 미리 듣기),
-                meta.json, 그리고 voices/index.json(전체 목록)
+2) finalize : 고른 후보를 0.6B Base 로 복제해, 웹에서 쓸 한국어·영어 프리셋으로 정리
+              → voices/<id>/ref_ko.wav·ref_ko.txt (한국어 기준 녹음: 고른 후보)
+                voices/<id>/ref_en.wav·ref_en.txt (영어 기준 녹음: 0.6B 가 같은 목소리로 영어를 읽은 것)
+                voices/<id>/preview_ko.wav·preview_en.wav (0.6B 로 읽은 미리 듣기), meta.json
+                voices/index.json (전체 목록)
 
-웹(0.6B)은 ref.wav + ref.txt 로 그 목소리를 복제해 읽음. preview.wav 는 웹에서 모델 없이 바로 들려줄 미리 듣기.
+한국어·영어 판이 같은 사람 목소리가 되도록, 영어는 따로 디자인하지 않고(디자인은 할 때마다 다른 목소리가 나옴)
+한국어 기준 녹음을 0.6B 로 복제해 영어 문장을 읽혀 만든다.
+웹(0.6B)은 고른 언어의 ref_*.wav + ref_*.txt 로 그 목소리를 복제해 읽음. preview_*.wav 는 모델 없이 바로 들려줄 미리 듣기.
 
 사용:
   python make_presets.py design                      # 모든 프리셋, 후보 3개씩
@@ -32,59 +36,78 @@ WORK = Path("presets_work")
 OUT = Path("voices")
 DESIGN_MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 CLONE_MODEL = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
-PREVIEW_TEXT = "안녕하세요. 이 목소리로 여러분의 글을 읽어 드릴게요. 천천히 들어 보세요."
+PREVIEW_TEXT = {
+    "ko": "안녕하세요. 이 목소리로 여러분의 글을 읽어 드릴게요. 천천히 들어 보세요.",
+    "en": "Hello! I will read your text in this voice. Take a listen.",
+}
 
 # id: 파일·웹에서 쓰는 이름 / ko·en: 화면에 보일 이름 / instruct: 목소리 설명(공식 예제처럼 영어)
 # text: 기준 녹음으로 읽힐 문장(그 인물이 할 법한 말, 5~8초 분량)
 PRESETS = [
     dict(id="kid_girl", ko="어린이 · 여자아이", en="Child, girl",
          instruct="Korean girl, about 8 years old, bright and cheerful, clear articulation, high pitch, lively pace",
-         text="안녕! 나는 오늘 로봇이랑 같이 과학 실험을 할 거야. 정말 신난다!"),
+         text="안녕! 나는 오늘 로봇이랑 같이 과학 실험을 할 거야. 정말 신난다!",
+         text_en="Hi! Today I'm doing a science experiment with my robot. It's so exciting!"),
     dict(id="kid_boy", ko="어린이 · 남자아이", en="Child, boy",
          instruct="Korean boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation",
-         text="우와, 이 로봇 진짜 말을 하네? 나도 한번 만들어 보고 싶어!"),
+         text="우와, 이 로봇 진짜 말을 하네? 나도 한번 만들어 보고 싶어!",
+         text_en="Wow, this robot can really talk? I want to build one too!"),
     dict(id="teen_girl", ko="청소년 · 여학생", en="Teen, girl",
          instruct="Korean teenage girl, about 16 years old, friendly and confident, natural conversational tone, medium-high pitch",
-         text="오늘 동아리에서 만든 로봇을 소개할게요. 생각보다 훨씬 똑똑해요."),
+         text="오늘 동아리에서 만든 로봇을 소개할게요. 생각보다 훨씬 똑똑해요.",
+         text_en="Let me show you the robot our club built. It's way smarter than you'd think."),
     dict(id="teen_boy", ko="청소년 · 남학생", en="Teen, boy",
          instruct="Korean teenage boy, about 16 years old, relaxed and friendly, slightly low voice, casual but clear",
-         text="이번 대회에 나가려고 친구들이랑 코딩을 계속 연습하고 있어요."),
+         text="이번 대회에 나가려고 친구들이랑 코딩을 계속 연습하고 있어요.",
+         text_en="My friends and I keep practicing our coding for the competition."),
     dict(id="teacher_f", ko="선생님 · 여성", en="Teacher, female",
          instruct="Korean woman in her 30s, calm and warm teacher voice, slow and very clear, gentle and encouraging",
-         text="자, 오늘은 소리가 어떻게 만들어지는지 함께 알아볼 거예요. 천천히 따라와 보세요."),
+         text="자, 오늘은 소리가 어떻게 만들어지는지 함께 알아볼 거예요. 천천히 따라와 보세요.",
+         text_en="All right, today we'll find out how sound is made. Follow along slowly."),
     dict(id="teacher_m", ko="선생님 · 남성", en="Teacher, male",
          instruct="Korean man in his 30s, kind and patient teacher voice, medium pitch, clear and steady pace",
-         text="좋아요, 잘했어요. 이번에는 센서 값을 화면에 직접 띄워 볼게요."),
+         text="좋아요, 잘했어요. 이번에는 센서 값을 화면에 직접 띄워 볼게요.",
+         text_en="Good, well done. Now let's show the sensor values on the screen."),
     dict(id="news_f", ko="아나운서 · 여성", en="Announcer, female",
          instruct="Korean female news anchor in her 30s, crisp and professional, neutral tone, precise articulation",
-         text="오늘의 소식입니다. 전국 학교에서 인공지능 교육이 새롭게 시작됩니다."),
+         text="오늘의 소식입니다. 전국 학교에서 인공지능 교육이 새롭게 시작됩니다.",
+         text_en="Here is today's news. Schools across the country are starting new AI classes."),
     dict(id="news_m", ko="아나운서 · 남성", en="Announcer, male",
          instruct="Korean male news anchor in his 40s, authoritative and clear, steady pace, low-medium pitch",
-         text="다음 소식입니다. 교육용 로봇을 활용한 수업이 점점 늘고 있습니다."),
+         text="다음 소식입니다. 교육용 로봇을 활용한 수업이 점점 늘고 있습니다.",
+         text_en="In other news, more and more classes are using educational robots."),
     dict(id="narrator_m", ko="해설 · 낮은 남성", en="Narrator, deep male",
          instruct="Korean man in his 40s, deep and resonant documentary narrator, slow measured pace, low pitch",
-         text="아주 먼 옛날, 사람들은 별을 보며 길을 찾았습니다. 오늘 우리는 그 이야기를 따라가 봅니다."),
+         text="아주 먼 옛날, 사람들은 별을 보며 길을 찾았습니다. 오늘 우리는 그 이야기를 따라가 봅니다.",
+         text_en="Long ago, people found their way by the stars. Today, we follow that story."),
     dict(id="narrator_f", ko="해설 · 부드러운 여성", en="Narrator, soft female",
          instruct="Korean woman in her 40s, soft and soothing storyteller, slow pace, warm and gentle tone",
-         text="깊은 숲속 작은 마을에, 노래를 좋아하는 로봇 하나가 살고 있었어요."),
+         text="깊은 숲속 작은 마을에, 노래를 좋아하는 로봇 하나가 살고 있었어요.",
+         text_en="In a small village deep in the forest, there lived a robot who loved to sing."),
     dict(id="mc_f", ko="진행자 · 밝은 여성", en="Host, bright female",
          instruct="Korean woman in her 20s, energetic event host, bright smile in the voice, fast lively pace, high energy",
-         text="여러분, 반갑습니다! 지금부터 신나는 로봇 경연 대회를 시작하겠습니다!"),
+         text="여러분, 반갑습니다! 지금부터 신나는 로봇 경연 대회를 시작하겠습니다!",
+         text_en="Hello, everyone! Let's get the robot contest started!"),
     dict(id="mc_m", ko="진행자 · 힘찬 남성", en="Host, energetic male",
          instruct="Korean man in his 20s, energetic and upbeat host, strong projection, lively rhythm",
-         text="자, 준비됐나요? 첫 번째 팀의 로봇이 지금 출발합니다!"),
+         text="자, 준비됐나요? 첫 번째 팀의 로봇이 지금 출발합니다!",
+         text_en="Are you ready? The first team's robot is starting now!"),
     dict(id="grandma", ko="할머니", en="Grandmother",
          instruct="Korean grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice",
-         text="옛날 옛적에, 호랑이 담배 피우던 시절에 말이다. 할머니가 재미있는 이야기 하나 해 줄게."),
+         text="옛날 옛적에, 호랑이 담배 피우던 시절에 말이다. 할머니가 재미있는 이야기 하나 해 줄게.",
+         text_en="Once upon a time, long, long ago. Let grandma tell you a fun story."),
     dict(id="grandpa", ko="할아버지", en="Grandfather",
          instruct="Korean grandfather in his 70s, calm and wise, slightly hoarse, slow and deliberate speech",
-         text="허허, 그래 그래. 천천히 하나씩 해 보면 다 할 수 있는 거란다."),
+         text="허허, 그래 그래. 천천히 하나씩 해 보면 다 할 수 있는 거란다.",
+         text_en="Well, well. If you take it one step at a time, you can do anything."),
     dict(id="robot_friend", ko="친근한 로봇", en="Friendly robot",
          instruct="Friendly robot assistant, gender-neutral young voice, bright and polite, even rhythm, slightly synthetic but warm",
-         text="안녕하세요! 저는 여러분의 학습 도우미 로봇이에요. 무엇이든 물어보세요."),
+         text="안녕하세요! 저는 여러분의 학습 도우미 로봇이에요. 무엇이든 물어보세요.",
+         text_en="Hello! I'm your learning helper robot. Ask me anything."),
     dict(id="calm_guide", ko="차분한 안내", en="Calm guide",
          instruct="Korean woman in her 30s, calm and reassuring guide voice, soft, slow, very clear for instructions",
-         text="안내해 드리겠습니다. 전원 버튼을 길게 누른 뒤, 초록 불이 켜질 때까지 기다려 주세요."),
+         text="안내해 드리겠습니다. 전원 버튼을 길게 누른 뒤, 초록 불이 켜질 때까지 기다려 주세요.",
+         text_en="Here's how. Press and hold the power button, then wait for the green light."),
 ]
 
 
@@ -153,6 +176,12 @@ def design(presets, takes):
 def finalize(presets, picks):
     check_gpu()
     model = Qwen3TTSModel.from_pretrained(CLONE_MODEL, device_map=DEVICE, dtype=DTYPE)
+
+    def clone(text, lang, prompt, seed):
+        torch.manual_seed(seed)
+        wavs, sr = model.generate_voice_clone(text=text, language=lang, voice_clone_prompt=prompt)
+        return wavs[0], sr
+
     for p in presets:
         k = picks.get(p["id"], 1)
         src = WORK / p["id"] / f"take{k}.wav"
@@ -161,28 +190,43 @@ def finalize(presets, picks):
             continue
         d = OUT / p["id"]
         d.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, d / "ref.wav")
-        (d / "ref.txt").write_text(p["text"], encoding="utf-8")
-        prompt = model.create_voice_clone_prompt(ref_audio=str(d / "ref.wav"), ref_text=p["text"])
-        torch.manual_seed(7)
-        wavs, sr = model.generate_voice_clone(text=PREVIEW_TEXT, language="Korean", voice_clone_prompt=prompt)
-        sf.write(d / "preview.wav", wavs[0], sr)
-        meta = {"id": p["id"], "name": {"ko": p["ko"], "en": p["en"]}, "instruct": p["instruct"],
-                "ref_text": p["text"], "take": k, "design_model": DESIGN_MODEL, "clone_model": CLONE_MODEL,
-                "preview_text": PREVIEW_TEXT}
+        # 한국어: 고른 후보가 기준 녹음
+        shutil.copyfile(src, d / "ref_ko.wav")
+        (d / "ref_ko.txt").write_text(p["text"], encoding="utf-8")
+        prompt_ko = model.create_voice_clone_prompt(ref_audio=str(d / "ref_ko.wav"), ref_text=p["text"])
+        wav, sr = clone(PREVIEW_TEXT["ko"], "Korean", prompt_ko, 7)
+        sf.write(d / "preview_ko.wav", wav, sr)
+        # 영어: 같은 목소리로 영어 기준 문장을 읽혀 기준 녹음을 만듦 → 그 녹음으로 다시 복제
+        wav, sr = clone(p["text_en"], "English", prompt_ko, 11)
+        sf.write(d / "ref_en.wav", wav, sr)
+        (d / "ref_en.txt").write_text(p["text_en"], encoding="utf-8")
+        prompt_en = model.create_voice_clone_prompt(ref_audio=str(d / "ref_en.wav"), ref_text=p["text_en"])
+        wav, sr = clone(PREVIEW_TEXT["en"], "English", prompt_en, 7)
+        sf.write(d / "preview_en.wav", wav, sr)
+        meta = {
+            "id": p["id"], "name": {"ko": p["ko"], "en": p["en"]}, "instruct": p["instruct"], "take": k,
+            "refs": {"ko": {"audio": "ref_ko.wav", "text": p["text"]}, "en": {"audio": "ref_en.wav", "text": p["text_en"]}},
+            "previews": {"ko": "preview_ko.wav", "en": "preview_en.wav"}, "preview_text": PREVIEW_TEXT,
+            "design_model": DESIGN_MODEL, "clone_model": CLONE_MODEL,
+        }
         (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"[finalize] {p['id']} ← 후보 {k} · 미리 듣기 {len(wavs[0]) / sr:.1f}s")
+        print(f"[finalize] {p['id']} ← 후보 {k} · 한국어·영어 기준 녹음과 미리 듣기 완료")
     free(model)
-    # 전체 목록(웹이 읽는 파일)
+    # 전체 목록(웹이 읽는 파일). 경로는 voices/ 기준
     index = []
     for p in PRESETS:
         m = OUT / p["id"] / "meta.json"
-        if m.exists():
-            meta = json.loads(m.read_text(encoding="utf-8"))
-            index.append({"id": meta["id"], "name": meta["name"], "ref": f"{p['id']}/ref.wav",
-                          "ref_text": meta["ref_text"], "preview": f"{p['id']}/preview.wav"})
-    (OUT / "index.json").write_text(json.dumps({"version": 1, "voices": index}, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"\n완료: {OUT.resolve()} (목소리 {len(index)}개)")
+        if not m.exists():
+            continue
+        meta = json.loads(m.read_text(encoding="utf-8"))
+        index.append({
+            "id": meta["id"], "name": meta["name"],
+            "refs": {lang: {"audio": f"{meta['id']}/{r['audio']}", "text": r["text"]} for lang, r in meta["refs"].items()},
+            "previews": {lang: f"{meta['id']}/{f}" for lang, f in meta["previews"].items()},
+        })
+    (OUT / "index.json").write_text(json.dumps({"version": 2, "languages": ["ko", "en"], "voices": index},
+                                               ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"\n완료: {OUT.resolve()} (목소리 {len(index)}개 × 한국어·영어)")
 
 
 def main():
