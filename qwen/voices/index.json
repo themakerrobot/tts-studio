@@ -1,0 +1,202 @@
+{
+ "version": 3,
+ "languages": [
+  "ko",
+  "en"
+ ],
+ "pending": true,
+ "voices": [
+  {
+   "id": "kid_girl",
+   "name": {
+    "ko": "어린이 · 여자아이",
+    "en": "Child, girl"
+   },
+   "instruct": {
+    "ko": "Korean girl, about 8 years old, bright and cheerful, clear articulation, high pitch, lively pace",
+    "en": "American girl, about 8 years old, bright and cheerful, clear articulation, high pitch, lively pace, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "kid_boy",
+   "name": {
+    "ko": "어린이 · 남자아이",
+    "en": "Child, boy"
+   },
+   "instruct": {
+    "ko": "Korean boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation",
+    "en": "American boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "teen_girl",
+   "name": {
+    "ko": "청소년 · 여학생",
+    "en": "Teen, girl"
+   },
+   "instruct": {
+    "ko": "Korean teenage girl, about 16 years old, friendly and confident, natural conversational tone, medium-high pitch",
+    "en": "American teenage girl, about 16 years old, friendly and confident, natural conversational tone, medium-high pitch, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "teen_boy",
+   "name": {
+    "ko": "청소년 · 남학생",
+    "en": "Teen, boy"
+   },
+   "instruct": {
+    "ko": "Korean teenage boy, about 16 years old, relaxed and friendly, slightly low voice, casual but clear",
+    "en": "American teenage boy, about 16 years old, relaxed and friendly, slightly low voice, casual but clear, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "teacher_f",
+   "name": {
+    "ko": "선생님 · 여성",
+    "en": "Teacher, female"
+   },
+   "instruct": {
+    "ko": "Korean woman in her 30s, calm and warm teacher voice, slow and very clear, gentle and encouraging",
+    "en": "American woman in her 30s, calm and warm teacher voice, slow and very clear, gentle and encouraging, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "teacher_m",
+   "name": {
+    "ko": "선생님 · 남성",
+    "en": "Teacher, male"
+   },
+   "instruct": {
+    "ko": "Korean man in his 30s, kind and patient teacher voice, medium pitch, clear and steady pace",
+    "en": "American man in his 30s, kind and patient teacher voice, medium pitch, clear and steady pace, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "news_f",
+   "name": {
+    "ko": "아나운서 · 여성",
+    "en": "Announcer, female"
+   },
+   "instruct": {
+    "ko": "Korean female news anchor in her 30s, crisp and professional, neutral tone, precise articulation",
+    "en": "American female news anchor in her 30s, crisp and professional, neutral tone, precise articulation, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "news_m",
+   "name": {
+    "ko": "아나운서 · 남성",
+    "en": "Announcer, male"
+   },
+   "instruct": {
+    "ko": "Korean male news anchor in his 40s, authoritative and clear, steady pace, low-medium pitch",
+    "en": "American male news anchor in his 40s, authoritative and clear, steady pace, low-medium pitch, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "narrator_m",
+   "name": {
+    "ko": "해설 · 낮은 남성",
+    "en": "Narrator, deep male"
+   },
+   "instruct": {
+    "ko": "Korean man in his 40s, deep and resonant documentary narrator, slow measured pace, low pitch",
+    "en": "American man in his 40s, deep and resonant documentary narrator, slow measured pace, low pitch, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "narrator_f",
+   "name": {
+    "ko": "해설 · 부드러운 여성",
+    "en": "Narrator, soft female"
+   },
+   "instruct": {
+    "ko": "Korean woman in her 40s, soft and soothing storyteller, slow pace, warm and gentle tone",
+    "en": "American woman in her 40s, soft and soothing storyteller, slow pace, warm and gentle tone, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "mc_f",
+   "name": {
+    "ko": "진행자 · 밝은 여성",
+    "en": "Host, bright female"
+   },
+   "instruct": {
+    "ko": "Korean woman in her 20s, energetic event host, bright smile in the voice, fast lively pace, high energy",
+    "en": "American woman in her 20s, energetic event host, bright smile in the voice, fast lively pace, high energy, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "mc_m",
+   "name": {
+    "ko": "진행자 · 힘찬 남성",
+    "en": "Host, energetic male"
+   },
+   "instruct": {
+    "ko": "Korean man in his 20s, energetic and upbeat host, strong projection, lively rhythm",
+    "en": "American man in his 20s, energetic and upbeat host, strong projection, lively rhythm, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "grandma",
+   "name": {
+    "ko": "할머니",
+    "en": "Grandmother"
+   },
+   "instruct": {
+    "ko": "Korean grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice",
+    "en": "American grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "grandpa",
+   "name": {
+    "ko": "할아버지",
+    "en": "Grandfather"
+   },
+   "instruct": {
+    "ko": "Korean grandfather in his 70s, calm and wise, slightly hoarse, slow and deliberate speech",
+    "en": "American grandfather in his 70s, calm and wise, slightly hoarse, slow and deliberate speech, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "robot_friend",
+   "name": {
+    "ko": "친근한 로봇",
+    "en": "Friendly robot"
+   },
+   "instruct": {
+    "ko": "Friendly robot assistant, gender-neutral young voice, bright and polite, even rhythm, slightly synthetic but warm",
+    "en": "Friendly robot assistant, gender-neutral young voice, bright and polite, even rhythm, slightly synthetic but warm, native American English accent"
+   },
+   "pending": true
+  },
+  {
+   "id": "calm_guide",
+   "name": {
+    "ko": "차분한 안내",
+    "en": "Calm guide"
+   },
+   "instruct": {
+    "ko": "Korean woman in her 30s, calm and reassuring guide voice, soft, slow, very clear for instructions",
+    "en": "American woman in her 30s, calm and reassuring guide voice, soft, slow, very clear for instructions, native American English accent"
+   },
+   "pending": true
+  }
+ ]
+}

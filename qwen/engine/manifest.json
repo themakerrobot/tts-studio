@@ -1,0 +1,4 @@
+{
+ "entry": null,
+ "note": "브라우저용 Qwen3-TTS 0.6B 엔진이 붙으면 entry 에 엔진 모듈 경로를 적습니다 (qwen.js 의 createQwen3 약속 참고)."
+}

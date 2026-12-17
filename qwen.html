@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TTS Studio · Qwen3</title>
+  <meta name="description" content="Qwen3-TTS 목소리 프리셋을 골라 글을 읽히고, 설명으로 새 목소리를 디자인합니다. / Pick Qwen3-TTS voice presets and design new voices.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#edf0f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1213" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b7a70'/%3E%3Cpath d='M18 26v12M26 20v24M34 14v36M42 22v20M50 28v8' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <script>
+    // 그리기 전에 적용: 화면 테마, 화면 언어 → 깜빡임 방지 (index.html 과 같은 저장 키)
+    (function () {
+      var get = function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } };
+      var root = document.documentElement;
+      var th = get('tts-studio:theme'); if (th === 'light' || th === 'dark') root.dataset.theme = th;
+      var ui = get('tts-studio:ui'); if (ui !== 'ko' && ui !== 'en') ui = /^ko/i.test(navigator.language || '') ? 'ko' : 'en';
+      root.lang = ui;
+    })();
+    // 교차 출처 격리(coi-sw.js): 나중에 붙일 WASM 엔진이 CPU 여러 코어를 쓰도록. 처음 한 번만 자동 새로고침
+    (function () {
+      if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+      navigator.serviceWorker.register('coi-sw.js').then(function () {
+        if (window.crossOriginIsolated || sessionStorage.getItem('coi-reloaded')) return;
+        var reload = function () { sessionStorage.setItem('coi-reloaded', '1'); location.reload(); };
+        if (navigator.serviceWorker.controller) reload();
+        else navigator.serviceWorker.addEventListener('controllerchange', reload);
+      }).catch(function () {});
+    })();
+  </script>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="qwen.css">
+</head>
+<body class="qwen-page">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-spinner" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5" stroke-width="2.4"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20 15 9M14 4v3M19 9h-3M17.5 5.5l-2 2M6 4l.6 1.4L8 6l-1.4.6L6 8l-.6-1.4L4 6l1.4-.6zM19 14l.6 1.4L21 16l-1.4.6L19 18l-.6-1.4L17 16l1.4-.6z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.01"/></symbol>
+    <symbol id="i-theme-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-theme-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
+    <symbol id="i-theme-dark" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  </svg>
+
+  <header class="top">
+    <span class="logo" aria-hidden="true"></span>
+    <h1>TTS Studio</h1>
+    <!-- 엔진 탭: Supertonic(index.html) / Qwen3(이 페이지) -->
+    <nav class="engine-tabs" data-i18n-aria="tab.aria">
+      <a href="./" data-i18n="tab.supertonic">Supertonic</a>
+      <a href="qwen.html" aria-current="page" data-i18n="tab.qwen">Qwen3</a>
+    </nav>
+    <span id="engine" class="engine" aria-live="polite" data-i18n="q.eng.checking">Qwen3 엔진 확인 중…</span>
+    <span class="spacer"></span>
+    <button id="uiBtn" class="icon ui-btn" type="button" data-i18n="ui.switch" data-i18n-title="ui.title" data-i18n-aria="ui.title">EN</button>
+    <button id="themeBtn" class="icon" type="button" aria-label="theme"><svg class="ic"><use href="#i-theme-auto"/></svg></button>
+    <span class="ai-badge" data-i18n="ai.badge" data-i18n-title="q.ai.title">AI 음성</span>
+  </header>
+
+  <main class="q-wrap">
+    <!-- 화면 안 탭: 음성 합성 / 보이스 디자인 -->
+    <div class="q-tabs seg-switch" role="tablist" data-i18n-aria="q.tabs">
+      <button id="tabSynth" type="button" role="tab" aria-controls="panelSynth" data-tab="synth" data-i18n="q.tab.synth">음성 합성</button>
+      <button id="tabDesign" type="button" role="tab" aria-controls="panelDesign" data-tab="design" data-i18n="q.tab.design">보이스 디자인</button>
+    </div>
+
+    <!-- ── 음성 합성: 프리셋 목소리 고르기 → 글 읽히기 ── -->
+    <section id="panelSynth" class="q-panel q-synth" role="tabpanel" aria-labelledby="tabSynth">
+      <div class="q-card q-voices-card">
+        <div class="q-card-head">
+          <h2 data-i18n="q.voices">목소리</h2>
+          <span class="spacer"></span>
+          <span class="seg-switch q-lang" role="group" data-i18n-aria="q.lang">
+            <button type="button" data-lang="ko" data-i18n="q.lang.ko">한국어</button>
+            <button type="button" data-lang="en" data-i18n="q.lang.en">English</button>
+          </span>
+        </div>
+        <p class="hint" data-i18n="q.voices.hint">1.7B VoiceDesign 으로 미리 만들어 둔 목소리입니다.</p>
+        <p id="enNote" class="hint q-note" hidden data-i18n="q.lang.enNote"></p>
+        <p id="pendingNote" class="q-banner" hidden><svg class="ic"><use href="#i-info"/></svg><span data-i18n="q.pending.all"></span></p>
+        <div id="voiceGrid" class="q-grid" role="radiogroup" data-i18n-aria="q.voices"></div>
+      </div>
+
+      <div class="q-card q-compose">
+        <div class="q-card-head">
+          <h2 data-i18n="q.text">읽을 글</h2>
+          <span id="selName" class="q-sel"></span>
+        </div>
+        <textarea id="qText" class="q-text" spellcheck="false" maxlength="300" data-i18n-ph="q.ph"></textarea>
+        <div class="q-meta">
+          <span id="qCount" class="muted"></span>
+          <button id="qExample" type="button" class="link" hidden data-i18n="q.example">예시 문장 넣기</button>
+        </div>
+        <div class="q-action">
+          <button id="qMake" class="q-play" type="button" data-i18n-title="q.make" data-i18n-aria="q.make"><svg class="ic"><use href="#i-play"/></svg></button>
+          <div class="q-action-body">
+            <strong id="qMakeLabel" data-i18n="q.make">소리 만들기</strong>
+            <span id="qMakeNote" class="hint"></span>
+          </div>
+        </div>
+        <div id="qResult" class="q-result" hidden>
+          <audio id="qAudio" controls></audio>
+          <button id="qSave" type="button" class="primary"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="q.save">WAV 저장</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 보이스 디자인: 설명 → 새 목소리 (1.7B, PC WebGPU 시험 중) ── -->
+    <section id="panelDesign" class="q-panel q-design" role="tabpanel" aria-labelledby="tabDesign" hidden>
+      <div class="q-card">
+        <div class="q-card-head">
+          <h2 data-i18n="q.d.title">목소리 설명</h2>
+          <span class="spacer"></span>
+          <span class="seg-switch q-lang" role="group" data-i18n-aria="q.lang">
+            <button type="button" data-lang="ko" data-i18n="q.lang.ko">한국어</button>
+            <button type="button" data-lang="en" data-i18n="q.lang.en">English</button>
+          </span>
+        </div>
+        <textarea id="dInstruct" class="q-text q-instruct" spellcheck="false" maxlength="400" data-i18n-ph="q.d.ph"></textarea>
+        <p class="hint" data-i18n="q.d.hint">나이·성별·말투·빠르기·높낮이를 적으세요.</p>
+        <div class="q-chips-wrap">
+          <span class="q-chips-label" data-i18n="q.d.examples">프리셋 설명 가져오기</span>
+          <div id="dChips" class="q-chips"></div>
+        </div>
+        <label class="q-field"><span data-i18n="q.d.text">들어 볼 문장</span>
+          <input id="dText" type="text" maxlength="200">
+        </label>
+        <div class="q-action">
+          <button id="dMake" class="q-play" type="button" disabled data-i18n-title="q.d.make" data-i18n-aria="q.d.make"><svg class="ic"><use href="#i-wand"/></svg></button>
+          <div class="q-action-body">
+            <strong data-i18n="q.d.make">목소리 만들기</strong>
+            <span class="hint" data-i18n="q.d.notReady"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p class="q-foot" data-i18n-html="q.foot"></p>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="qwen.js"></script>
+</body>
+</html>

@@ -130,6 +130,15 @@ code { padding: 0 5px; border-radius: 5px; background: var(--tint); font: 0.86em
 .seg-switch button { height: 28px; padding: 0 13px; border: 0; border-radius: var(--pill); background: transparent; color: var(--soft); font-size: 0.82rem; font-weight: 600; }
 .seg-switch button:hover { background: transparent; color: var(--ink); }
 .seg-switch button[aria-pressed="true"] { background: var(--pane); color: var(--ink); box-shadow: 0 1px 2px rgba(20, 24, 27, 0.12); }
+/* ── 엔진 탭(index.html · qwen.html 공통 머리줄): Supertonic / Qwen3 ── */
+.engine-tabs { display: inline-flex; flex: none; padding: 3px; gap: 2px; border-radius: var(--pill); background: var(--tint); }
+.engine-tabs a {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 13px; border-radius: var(--pill);
+  color: var(--soft); font-size: 0.82rem; font-weight: 650; text-decoration: none; white-space: nowrap;
+}
+.engine-tabs a:hover { color: var(--ink); }
+.engine-tabs a[aria-current="page"] { background: var(--pane); color: var(--ink); box-shadow: 0 1px 2px rgba(20, 24, 27, 0.12); }
+.engine[data-state="off"]::before { background: var(--faint); animation: none; }
 .ui-btn { width: auto; min-width: 32px; padding: 0 8px; font-size: 0.8rem; font-weight: 700; }
 .ai-badge {
   height: 24px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--pill);
@@ -424,6 +433,12 @@ dialog.ask { width: min(420px, calc(100vw - 24px)); }
   .segs .more { margin-left: 2.6em; }
   .top h1 { display: none; }
   .seg-switch button { padding: 0 10px; }
+  /* 엔진 탭은 머리줄 둘째 줄로(반반 나눔). 첫 줄: 로고·상태·모드·언어·테마 */
+  :root { --top-h: 94px; }
+  .top { flex-wrap: wrap; align-content: center; row-gap: 6px; }
+  .top .ai-badge { display: none; }
+  .engine-tabs { order: 10; flex: 1 0 100%; }
+  .engine-tabs a { flex: 1; justify-content: center; }
 }
 /* 가로로 눕힌 휴대폰: 편집기 높이를 화면에 맞춤 */
 @media (max-width: 899px) and (max-height: 480px) {

@@ -12,6 +12,11 @@ const ORT_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
 const FONT_CDN = 'https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/';
 const CACHE_FIRST = [ORT_CDN, FONT_CDN];
 
+const pageKey = (url) => {
+  const u = new URL(url); u.search = ''; u.hash = '';
+  return /\/(index\.html)?$/.test(u.pathname) ? new URL('./', self.location.href).href : u.href;
+};
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
@@ -41,8 +46,8 @@ self.addEventListener('fetch', (e) => {
   // 앱 파일은 매번 서버에 바뀌었는지 물어봄(no-cache: 안 바뀌었으면 304로 짧게 끝남).
   // GitHub Pages 기본 캐시(10분) 때문에 업데이트 후에도 예전 파일이 쓰이는 일을 막음.
   const fresh = new Request(req, { cache: 'no-cache' });
-  // 페이지 주소는 ?ep=… 같은 매개변수와 상관없이 하나로 보관
-  const key = req.mode === 'navigate' ? new URL('./', self.location.href).href : req.url;
+  // 페이지 주소는 ?ep=… 같은 매개변수와 상관없이 페이지마다 하나로 보관(./ 와 index.html 은 같은 페이지)
+  const key = req.mode === 'navigate' ? pageKey(req.url) : req.url;
   e.respondWith((async () => {
     try {
       const res = await fetch(fresh);
