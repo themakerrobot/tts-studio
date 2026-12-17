@@ -67,6 +67,20 @@
   </header>
 
   <main class="q-wrap">
+    <!-- GPU 서버 연결(PC): tools/qwen3/server.py. https 사이트라 http://localhost(SSH 터널)만 연결됨 -->
+    <section id="srvCard" class="q-srv" hidden>
+      <div class="q-srv-row">
+        <span class="q-srv-title" data-i18n="q.srv.title">GPU 서버</span>
+        <input id="srvUrl" type="text" spellcheck="false" autocomplete="off" data-i18n-aria="q.srv.url" placeholder="http://localhost:9880">
+        <button id="srvBtn" type="button" class="primary" data-i18n="q.srv.connect">연결</button>
+        <span id="srvMsg" class="q-srv-msg"></span>
+      </div>
+      <details class="q-srv-help">
+        <summary data-i18n="q.srv.how">연결 방법</summary>
+        <div data-i18n-html="q.srv.help"></div>
+      </details>
+    </section>
+
     <!-- 화면 안 탭: 음성 합성 / 보이스 디자인 -->
     <div class="q-tabs seg-switch" role="tablist" data-i18n-aria="q.tabs">
       <button id="tabSynth" type="button" role="tab" aria-controls="panelSynth" data-tab="synth" data-i18n="q.tab.synth">음성 합성</button>
@@ -101,7 +115,7 @@
           <button id="qExample" type="button" class="link" hidden data-i18n="q.example">예시 문장 넣기</button>
         </div>
         <div class="q-action">
-          <button id="qMake" class="q-play" type="button" data-i18n-title="q.make" data-i18n-aria="q.make"><svg class="ic"><use href="#i-play"/></svg></button>
+          <button id="qMake" class="q-play" type="button"><svg class="ic"><use href="#i-play"/></svg></button>
           <div class="q-action-body">
             <strong id="qMakeLabel" data-i18n="q.make">소리 만들기</strong>
             <span id="qMakeNote" class="hint"></span>
@@ -135,11 +149,15 @@
           <input id="dText" type="text" maxlength="200">
         </label>
         <div class="q-action">
-          <button id="dMake" class="q-play" type="button" disabled data-i18n-title="q.d.make" data-i18n-aria="q.d.make"><svg class="ic"><use href="#i-wand"/></svg></button>
+          <button id="dMake" class="q-play" type="button" disabled><svg class="ic"><use href="#i-wand"/></svg></button>
           <div class="q-action-body">
-            <strong data-i18n="q.d.make">목소리 만들기</strong>
-            <span class="hint" data-i18n="q.d.notReady"></span>
+            <strong id="dMakeLabel" data-i18n="q.d.make">목소리 만들기</strong>
+            <span id="dMakeNote" class="hint"></span>
           </div>
+        </div>
+        <div id="dResult" class="q-result" hidden>
+          <audio id="dAudio" controls></audio>
+          <button id="dSave" type="button" class="primary"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="q.save">WAV 저장</span></button>
         </div>
       </div>
     </section>

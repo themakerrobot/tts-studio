@@ -1,17 +1,21 @@
-// Qwen3 화면: 프리셋 목소리 고르기·미리 듣기 → 글 읽히기(0.6B), 보이스 디자인(1.7B, 시험 중)
-// 목소리 목록: qwen/voices/index.json (tools/qwen3/make_presets.py finalize 가 만드는 파일)
-// 합성 엔진: qwen/engine/manifest.json 이 있으면 그 entry 모듈을 불러 씀. 없으면 "연결 전"으로 두고 미리 듣기만 함.
-//   엔진 모듈 약속: export async function createQwen3({ base, onStatus }) →
-//     { load(), synthesize({ text, language, refAudio, refText, signal }) → { pcm: Float32Array, sampleRate } }
+// Qwen3 화면: 프리셋 목소리 고르기·미리 듣기 → 글 읽히기(0.6B), 보이스 디자인(1.7B)
+// 엔진(먼저 되는 것을 씀)
+//   1) GPU 서버: tools/qwen3/server.py (FastAPI). 서버 주소를 넣고 연결하면 서버의 프리셋 목록·미리 듣기·합성·디자인을 씀
+//      https 사이트에서는 http://localhost(SSH 터널)만 연결 가능(혼합 콘텐츠 차단 예외)
+//   2) 브라우저 엔진: qwen/engine/manifest.json 의 entry 모듈(아직 없음). 약속:
+//      export async function createQwen3({ base, onStatus }) →
+//        { load(), synthesize({ text, language, refAudio, refText, signal }) → { pcm: Float32Array, sampleRate } }
+// 목소리 목록(서버 연결 전): qwen/voices/index.json (tools/qwen3/make_presets.py finalize 결과를 올린 것)
 import { t, setUiLang, uiLang, applyDom } from './i18n.js';
 import { isMobileDevice } from './tts-client.js';
 
-const VOICES_URL = 'qwen/voices/';
+const SITE_VOICES = 'qwen/voices/';
 const ENGINE_URL = 'qwen/engine/';
-const MAX_CHARS = 300;
+const DEFAULT_SERVER = 'http://localhost:9880';
 const UI_KEY = 'tts-studio:ui';
 const THEME_KEY = 'tts-studio:theme';
 const STATE_KEY = 'tts-studio:qwen';
+const SERVER_KEY = 'tts-studio:qwen-server';
 const LANG_NAME = { ko: 'Korean', en: 'English' };
 const MOBILE = isMobileDevice();
 
@@ -23,7 +27,8 @@ const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const el = Object.fromEntries(['engine', 'uiBtn', 'themeBtn', 'tabSynth', 'tabDesign', 'panelSynth', 'panelDesign', 'enNote',
   'pendingNote', 'voiceGrid', 'selName', 'qText', 'qCount', 'qExample', 'qMake', 'qMakeLabel', 'qMakeNote', 'qResult', 'qAudio',
-  'qSave', 'dInstruct', 'dChips', 'dText', 'dMake', 'toast'].map((id) => [id, $(id)]));
+  'qSave', 'dInstruct', 'dChips', 'dText', 'dMake', 'dMakeLabel', 'dMakeNote', 'dResult', 'dAudio', 'dSave',
+  'srvCard', 'srvUrl', 'srvBtn', 'srvMsg', 'toast'].map((id) => [id, $(id)]));
 
 /* ================= 상태 ================= */
 const saved = store.get(STATE_KEY, {});
@@ -35,11 +40,15 @@ const state = {
   instruct: typeof saved.instruct === 'string' ? saved.instruct : '',
   dText: typeof saved.dText === 'string' ? saved.dText : '',
 };
+const srvSaved = store.get(SERVER_KEY, {});
 let voices = [];
-let engine = null;          // 붙은 엔진 객체
+let voicesBase = SITE_VOICES;
+let engine = null;            // { kind: 'server' | 'browser', ... }
 let engineState = 'checking'; // checking | off | mobile | loading | ready | error
-let making = null;          // 만드는 중인 AbortController
-let resultWav = null;       // 마지막 결과 { blob, url, name }
+let maxChars = 300;
+let making = null;            // { ctl, kind: 'synth' | 'design', t0 }
+let tick = 0;
+const results = { synth: null, design: null }; // { url, name }
 const persist = () => store.set(STATE_KEY, {
   tab: state.tab, lang: state.lang, voice: state.voice, text: state.text, instruct: state.instruct, dText: state.dText,
 });
@@ -110,30 +119,35 @@ const nameOf = (v) => v.name?.[uiLang()] || v.name?.ko || v.id;
 const isReady = (v) => !v.pending && v.previews?.[state.lang] && v.refs?.[state.lang];
 const current = () => voices.find((v) => v.id === state.voice) || null;
 
-async function loadVoices() {
+async function loadVoices(base) {
   try {
-    const r = await fetch(`${VOICES_URL}index.json`, { cache: 'no-cache' });
+    const r = await fetch(`${base}index.json`, { cache: 'no-cache' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
     voices = Array.isArray(data.voices) ? data.voices : [];
+    voicesBase = base;
   } catch (e) {
     console.warn('[qwen] 목소리 목록을 받지 못함', e);
-    voices = [];
+    voices = []; voicesBase = base;
   }
-  if (!voices.some((v) => v.id === state.voice)) state.voice = (voices.find(isReady) || voices[0])?.id || '';
+  if (!voices.some((v) => v.id === state.voice && isReady(v))) {
+    state.voice = (voices.find(isReady) || voices.find((v) => v.id === state.voice) || voices[0])?.id || '';
+  }
 }
 
-// 미리 듣기: 한 번에 하나. 같은 카드를 다시 누르면 멈춤
+// 미리 듣기: 한 번에 하나. 같은 카드를 다시 누르면 멈춤.
+// crossOrigin: 이 페이지는 교차 출처 격리 상태라, 다른 주소(서버·HF)의 소리는 CORS 로 받아야 재생됨
 const previewAudio = new Audio();
+previewAudio.crossOrigin = 'anonymous';
 let previewing = '';
 previewAudio.onended = previewAudio.onpause = () => { if (previewAudio.ended || previewAudio.paused) { previewing = ''; markPreview(); } };
 previewAudio.onerror = () => { if (previewing) { previewing = ''; markPreview(); toast(t('q.previewFail'), true); } };
 function stopPreview() { if (previewing) { previewing = ''; previewAudio.pause(); markPreview(); } }
 function playPreview(v) {
   if (previewing === v.id) { stopPreview(); return; }
-  el.qAudio.pause();
+  el.qAudio.pause(); el.dAudio.pause();
   previewing = v.id;
-  previewAudio.src = VOICES_URL + v.previews[state.lang];
+  previewAudio.src = voicesBase + v.previews[state.lang];
   previewAudio.play().catch(() => { previewing = ''; markPreview(); });
   markPreview();
 }
@@ -212,36 +226,53 @@ el.voiceGrid.addEventListener('keydown', (e) => {
   }
 });
 
-/* ================= 글 쓰기 · 만들기 ================= */
-function renderCompose() {
-  const v = current();
-  el.selName.textContent = v ? nameOf(v) : '';
-  if (el.qText.value !== state.text) el.qText.value = state.text;
-  el.qCount.textContent = t('q.chars', { n: state.text.length, max: MAX_CHARS });
-  el.qExample.hidden = !!state.text.trim();
-  el.qMakeLabel.textContent = making ? t('q.making') : t('q.make');
-  el.qMake.classList.toggle('preparing', !!making);
-  el.qMake.querySelector('use').setAttribute('href', making ? '#i-spinner' : '#i-play');
-  let note = '';
-  if (engineState === 'mobile') note = t('q.make.mobile');
-  else if (engineState === 'off' || engineState === 'error') note = t('q.make.notReady');
-  else if (engineState === 'checking' || engineState === 'loading') note = t(engineState === 'loading' ? 'q.eng.loading' : 'q.eng.checking');
-  else if (!v || !isReady(v)) note = t('q.make.noVoice');
-  else if (!state.text.trim()) note = t('q.make.noText');
-  el.qMakeNote.textContent = note;
-  el.qMake.disabled = !making && engineState !== 'ready';
+/* ================= 만드는 중 표시 ================= */
+function startMaking(kind) {
+  making = { ctl: new AbortController(), kind, t0: performance.now() };
+  stopPreview(); el.qAudio.pause(); el.dAudio.pause();
+  clearInterval(tick);
+  tick = setInterval(() => { renderCompose(); renderDesign(); }, 1000);
+  setEngine('busy', t('q.making'));
+  renderCompose(); renderDesign();
+  return making.ctl.signal;
 }
-el.qText.addEventListener('input', () => {
-  state.text = el.qText.value.slice(0, MAX_CHARS);
-  el.qCount.textContent = t('q.chars', { n: state.text.length, max: MAX_CHARS });
-  el.qExample.hidden = !!state.text.trim();
-  if (engineState === 'ready') renderCompose();
-  persist();
-});
-el.qExample.onclick = () => { state.text = t(`q.example.${state.lang}`); renderCompose(); persist(); el.qText.focus(); };
-el.qText.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); if (!el.qMake.disabled) el.qMake.click(); }
-});
+function endMaking() {
+  making = null; clearInterval(tick);
+  renderEngine(); renderDesign();
+}
+const elapsed = () => Math.round((performance.now() - making.t0) / 1000);
+function setMakeButton(btn, labelEl, kind, idleIcon, idleLabel) {
+  const busy = making?.kind === kind;
+  btn.classList.toggle('preparing', busy);
+  btn.querySelector('use').setAttribute('href', busy ? '#i-spinner' : idleIcon);
+  labelEl.textContent = busy ? `${t('q.making')} ${t('q.sec', { s: elapsed() })}` : t(idleLabel);
+  btn.title = busy ? t('q.stop') : t(idleLabel);
+  btn.setAttribute('aria-label', btn.title);
+}
+
+/* ================= 결과 ================= */
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-');
+function showResult(kind, blob, name) {
+  const r = results[kind];
+  if (r) URL.revokeObjectURL(r.url);
+  results[kind] = { url: URL.createObjectURL(blob), name };
+  const audio = kind === 'synth' ? el.qAudio : el.dAudio;
+  (kind === 'synth' ? el.qResult : el.dResult).hidden = false;
+  audio.src = results[kind].url;
+  audio.play().catch(() => {});
+}
+function saveResult(kind) {
+  const r = results[kind];
+  if (!r) return;
+  const a = document.createElement('a');
+  a.href = r.url; a.download = r.name;
+  document.body.append(a); a.click(); a.remove();
+  toast(t('toast.saved', { name: r.name }));
+}
+el.qSave.onclick = () => saveResult('synth');
+el.dSave.onclick = () => saveResult('design');
+el.qAudio.addEventListener('play', () => { stopPreview(); el.dAudio.pause(); });
+el.dAudio.addEventListener('play', () => { stopPreview(); el.qAudio.pause(); });
 
 function encodeWav(pcm, sampleRate) {
   const buf = new ArrayBuffer(44 + pcm.length * 2);
@@ -257,47 +288,64 @@ function encodeWav(pcm, sampleRate) {
   }
   return new Blob([buf], { type: 'audio/wav' });
 }
-const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-');
+
+/* ================= 음성 합성 ================= */
+function renderCompose() {
+  const v = current();
+  el.selName.textContent = v ? nameOf(v) : '';
+  el.qText.maxLength = maxChars;
+  if (el.qText.value !== state.text) el.qText.value = state.text;
+  el.qCount.textContent = t('q.chars', { n: state.text.length, max: maxChars });
+  el.qExample.hidden = !!state.text.trim();
+  setMakeButton(el.qMake, el.qMakeLabel, 'synth', '#i-play', 'q.make');
+  let note = '';
+  if (making?.kind === 'synth') note = engine?.kind === 'server' && !engine.loaded.clone ? t('q.firstLoad') : t('q.stopHint');
+  else if (engineState === 'mobile') note = t('q.make.mobile');
+  else if (engineState === 'off' || engineState === 'error') note = t('q.make.notReady');
+  else if (engineState === 'checking' || engineState === 'loading') note = t(engineState === 'loading' ? 'q.eng.loading' : 'q.eng.checking');
+  else if (!v || !isReady(v)) note = t('q.make.noVoice');
+  else if (!state.text.trim()) note = t('q.make.noText');
+  else if (engine?.kind === 'server') note = t('q.make.server');
+  el.qMakeNote.textContent = note;
+  el.qMake.disabled = making ? making.kind !== 'synth' : engineState !== 'ready';
+}
+el.qText.addEventListener('input', () => {
+  state.text = el.qText.value.slice(0, maxChars);
+  renderCompose();
+  persist();
+});
+el.qExample.onclick = () => { state.text = t(`q.example.${state.lang}`); renderCompose(); persist(); el.qText.focus(); };
+el.qText.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); if (!el.qMake.disabled) el.qMake.click(); }
+});
 
 el.qMake.onclick = async () => {
-  if (making) { making.abort(); return; }
+  if (making) { making.ctl.abort(); return; }
   const v = current();
   if (!v || !isReady(v)) { toast(t('q.make.noVoice'), true); return; }
   const text = state.text.trim();
   if (!text) { toast(t('q.make.noText'), true); el.qText.focus(); return; }
-  stopPreview();
-  making = new AbortController();
-  renderCompose();
-  setEngine('busy', t('q.making'));
+  const lang = state.lang;
+  const signal = startMaking('synth');
   try {
-    const ref = v.refs[state.lang];
-    const refAudio = await (await fetch(VOICES_URL + ref.audio)).arrayBuffer();
-    const { pcm, sampleRate } = await engine.synthesize({
-      text, language: LANG_NAME[state.lang], refAudio, refText: ref.text, signal: making.signal,
-    });
-    if (resultWav) URL.revokeObjectURL(resultWav.url);
-    const blob = encodeWav(pcm, sampleRate);
-    resultWav = { blob, url: URL.createObjectURL(blob), name: `qwen3-${v.id}-${state.lang}-${stamp()}.wav` };
-    el.qAudio.src = resultWav.url;
-    el.qResult.hidden = false;
-    el.qAudio.play().catch(() => {});
-    toast(t('q.made', { s: (pcm.length / sampleRate).toFixed(1) }));
+    let blob, secs;
+    if (engine.kind === 'server') {
+      ({ blob, secs } = await engine.synth({ voice: v.id, lang, text, signal }));
+      engine.loaded.clone = true;
+    } else {
+      const ref = v.refs[lang];
+      const refAudio = await (await fetch(voicesBase + ref.audio)).arrayBuffer();
+      const { pcm, sampleRate } = await engine.synthesize({ text, language: LANG_NAME[lang], refAudio, refText: ref.text, signal });
+      blob = encodeWav(pcm, sampleRate); secs = pcm.length / sampleRate;
+    }
+    showResult('synth', blob, `qwen3-${v.id}-${lang}-${stamp()}.wav`);
+    toast(t('q.made', { s: secs.toFixed(1) }));
   } catch (e) {
     if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
   } finally {
-    making = null;
-    setEngine('ok', t('q.eng.ready'));
-    renderCompose();
+    endMaking();
   }
 };
-el.qSave.onclick = () => {
-  if (!resultWav) return;
-  const a = document.createElement('a');
-  a.href = resultWav.url; a.download = resultWav.name;
-  document.body.append(a); a.click(); a.remove();
-  toast(t('toast.saved', { name: resultWav.name }));
-};
-el.qAudio.addEventListener('play', stopPreview);
 
 /* ================= 보이스 디자인 ================= */
 function renderChips() {
@@ -318,19 +366,124 @@ function renderDesign() {
   if (el.dInstruct.value !== state.instruct) el.dInstruct.value = state.instruct;
   const dt = state.dText || t(`q.example.${state.lang}`);
   if (el.dText.value !== dt) el.dText.value = dt;
+  const server = engine?.kind === 'server';
+  setMakeButton(el.dMake, el.dMakeLabel, 'design', '#i-wand', 'q.d.make');
+  el.dMake.disabled = making ? making.kind !== 'design' : !server;
+  if (making?.kind === 'design') el.dMakeNote.textContent = !engine.loaded.design ? t('q.firstLoad') : t('q.stopHint');
+  else el.dMakeNote.textContent = server ? t('q.d.server') : (MOBILE ? t('q.make.mobile') : t('q.d.notReady'));
 }
 el.dInstruct.addEventListener('input', () => { state.instruct = el.dInstruct.value; persist(); });
 el.dText.addEventListener('input', () => { state.dText = el.dText.value; persist(); });
+el.dMake.onclick = async () => {
+  if (making) { making.ctl.abort(); return; }
+  const instruct = state.instruct.trim();
+  const text = (state.dText || t(`q.example.${state.lang}`)).trim();
+  if (!instruct) { toast(t('q.d.noInstruct'), true); el.dInstruct.focus(); return; }
+  const lang = state.lang;
+  const signal = startMaking('design');
+  try {
+    const { blob, secs } = await engine.design({ instruct, lang, text, signal });
+    engine.loaded.design = true;
+    showResult('design', blob, `qwen3-design-${lang}-${stamp()}.wav`);
+    toast(t('q.made', { s: secs.toFixed(1) }));
+  } catch (e) {
+    if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
+  } finally {
+    endMaking();
+  }
+};
 
-/* ================= 엔진 ================= */
-function setEngine(st, msg) { el.engine.dataset.state = st; el.engine.textContent = msg; }
-function engineMsg() {
-  return {
-    checking: ['load', t('q.eng.checking')], loading: ['load', t('q.eng.loading')], ready: ['ok', t('q.eng.ready')],
-    mobile: ['off', t('q.eng.mobile')], off: ['off', t('q.eng.notReady')], error: ['off', t('q.eng.notReady')],
-  }[engineState];
+/* ================= GPU 서버 ================= */
+function normUrl(u) {
+  u = (u || '').trim().replace(/\/+$/, '');
+  if (u && !/^https?:\/\//i.test(u)) u = `http://${u}`;
+  return u;
 }
-async function probeEngine() {
+// https 사이트에서 http 주소는 localhost·127.0.0.1 만 연결됨(혼합 콘텐츠 차단 예외)
+const blockedByMixed = (u) => location.protocol === 'https:' && /^http:\/\//i.test(u)
+  && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(u);
+
+async function readError(r) {
+  try { const j = await r.json(); return j.detail || `HTTP ${r.status}`; } catch (_) { return `HTTP ${r.status}`; }
+}
+function serverEngine(url, health) {
+  const post = async (path, body, signal) => {
+    const r = await fetch(url + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+    });
+    if (!r.ok) throw new Error(await readError(r));
+    const blob = await r.blob();
+    return { blob, secs: Number(r.headers.get('X-Duration')) || 0 };
+  };
+  return {
+    kind: 'server', url, device: health.device, loaded: { ...health.loaded },
+    synth: ({ voice, lang, text, signal }) => post('/synth', { voice, lang, text }, signal),
+    design: ({ instruct, lang, text, signal }) => post('/design', { instruct, lang, text, seed: Math.floor(Math.random() * 1e6) }, signal),
+  };
+}
+
+let srvBusy = false;
+async function connectServer(url, quiet = false) {
+  url = normUrl(url);
+  if (!url) return false;
+  if (blockedByMixed(url)) { if (!quiet) srvMsg(t('q.srv.mixed'), 'error'); return false; }
+  srvBusy = true; renderServer(); srvMsg(t('q.srv.connecting'));
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch(`${url}/health`, { signal: ctl.signal, cache: 'no-store' });
+    clearTimeout(timer);
+    const h = await r.json();
+    if (!r.ok || !h.ok || h.name !== 'qwen3-tts-server') throw new Error('not a qwen3 server');
+    engine = serverEngine(url, h);
+    engineState = 'ready';
+    maxChars = Math.min(2000, h.max_chars || 600);
+    store.set(SERVER_KEY, { url, auto: true });
+    await loadVoices(`${url}/voices/`);
+    srvMsg(t('q.srv.ok', { device: h.device, n: voices.length }), 'ok');
+    return true;
+  } catch (e) {
+    console.warn('[qwen] 서버 연결 실패', e);
+    if (!quiet) srvMsg(t('q.srv.fail'), 'error'); else srvMsg('');
+    return false;
+  } finally {
+    srvBusy = false; renderAll();
+  }
+}
+async function disconnectServer() {
+  store.set(SERVER_KEY, { url: el.srvUrl.value, auto: false });
+  engine = null; maxChars = 300;
+  srvMsg('');
+  await loadVoices(SITE_VOICES);
+  await probeBrowserEngine();
+  renderAll();
+}
+function srvMsg(msg, st = '') { el.srvMsg.textContent = msg; el.srvMsg.dataset.state = st; }
+function renderServer() {
+  el.srvCard.hidden = MOBILE;
+  const on = engine?.kind === 'server';
+  el.srvBtn.textContent = t(on ? 'q.srv.disconnect' : 'q.srv.connect');
+  el.srvBtn.classList.toggle('primary', !on);
+  el.srvBtn.disabled = srvBusy;
+  el.srvUrl.disabled = on || srvBusy;
+  el.srvCard.classList.toggle('on', on);
+}
+el.srvBtn.onclick = () => (engine?.kind === 'server' ? disconnectServer() : connectServer(el.srvUrl.value));
+el.srvUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.srvBtn.click(); } });
+
+/* ================= 엔진 상태 ================= */
+function setEngine(st, msg) { el.engine.dataset.state = st; el.engine.textContent = msg; }
+function renderEngine() {
+  const [st, msg] = engine?.kind === 'server' && engineState === 'ready'
+    ? ['ok', t('q.eng.server', { device: engine.device })]
+    : {
+      checking: ['load', t('q.eng.checking')], loading: ['load', t('q.eng.loading')], ready: ['ok', t('q.eng.ready')],
+      mobile: ['off', t('q.eng.mobile')], off: ['off', t('q.eng.notReady')], error: ['off', t('q.eng.notReady')],
+    }[engineState];
+  if (!making) setEngine(st, msg);
+  renderCompose();
+}
+async function probeBrowserEngine() {
   if (MOBILE) { engineState = 'mobile'; return; }
   let manifest = null;
   try {
@@ -340,16 +493,17 @@ async function probeEngine() {
   if (!manifest?.entry) { engineState = 'off'; return; }
   engineState = 'loading'; renderEngine();
   try {
-    const mod = await import(new URL(manifest.entry, new URL(ENGINE_URL, location.href)).href);
-    engine = await mod.createQwen3({ base: new URL(ENGINE_URL, location.href).href, onStatus: (m) => setEngine('load', m) });
-    await engine.load();
+    const base = new URL(ENGINE_URL, location.href).href;
+    const mod = await import(new URL(manifest.entry, base).href);
+    const eng = await mod.createQwen3({ base, onStatus: (m) => setEngine('load', m) });
+    await eng.load();
+    engine = { kind: 'browser', synthesize: (a) => eng.synthesize(a) };
     engineState = 'ready';
   } catch (e) {
-    console.warn('[qwen] 엔진을 불러오지 못함', e);
+    console.warn('[qwen] 브라우저 엔진을 불러오지 못함', e);
     engine = null; engineState = 'error';
   }
 }
-function renderEngine() { const [st, msg] = engineMsg(); setEngine(st, msg); renderCompose(); }
 
 /* ================= 전체 그리기 ================= */
 function renderAll() {
@@ -357,6 +511,7 @@ function renderAll() {
   applyTheme(store.get(THEME_KEY, 'auto'));
   setTab(state.tab);
   setLang(state.lang);
+  renderServer();
   renderEngine();
 }
 
@@ -365,8 +520,12 @@ window.addEventListener('hashchange', () => {
   if (h === 'synth' || h === 'design') setTab(h);
 });
 
+el.srvUrl.value = srvSaved.url || DEFAULT_SERVER;
 renderAll();
-await loadVoices();
+await loadVoices(SITE_VOICES);
 renderAll();
-await probeEngine();
-renderEngine();
+// 전에 연결했던 서버가 있으면 조용히 다시 연결해 봄(안 되면 사이트 프리셋 + 브라우저 엔진)
+if (MOBILE || !(srvSaved.auto && await connectServer(srvSaved.url, true))) {
+  await probeBrowserEngine();
+  renderAll();
+}

@@ -92,6 +92,21 @@ body.qwen-page { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 
 .q-foot { max-width: 760px; margin: 26px auto 0; padding: 0 4px; text-align: center; color: var(--faint); font-size: 0.82rem; line-height: 1.6; }
 
+
+/* ── GPU 서버 연결 ── */
+.q-srv { max-width: 1120px; margin: 0 auto 16px; padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--pane); box-shadow: var(--shadow-card); }
+.q-srv.on { background: var(--accent-soft); box-shadow: none; }
+.q-srv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.q-srv-title { font-weight: 700; font-size: 0.9rem; margin-right: 4px; }
+.q-srv-row input { width: 220px; font-family: var(--mono); font-size: 0.85rem; }
+.q-srv-msg { flex: 1; min-width: 160px; color: var(--soft); font-size: 0.84rem; }
+.q-srv-msg[data-state="ok"] { color: var(--accent); font-weight: 650; }
+.q-srv-msg[data-state="error"] { color: var(--err); }
+.q-srv-help { margin-top: 6px; font-size: 0.84rem; color: var(--soft); }
+.q-srv-help summary { cursor: pointer; width: max-content; color: var(--faint); font-weight: 600; }
+.q-srv-help ol { margin: 8px 0 4px; padding-left: 20px; line-height: 1.8; }
+.q-srv-help p { margin: 4px 0 2px; }
+
 /* ── 좁은 화면 ── */
 @media (max-width: 899px) {
   .q-synth { grid-template-columns: minmax(0, 1fr); }
