@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""Qwen3-TTS 한국어 목소리 프리셋 만들기 (NVIDIA GPU, 예: RTX 5090)
+"""Qwen3-TTS 목소리 프리셋 만들기 (한국어·영어 각각, NVIDIA GPU 예: RTX 5090)
 
-1) design   : 1.7B VoiceDesign 으로 프리셋마다 후보를 여러 개 만듦
-              → presets_work/<id>/take1.wav … , presets_work/takes.html(브라우저로 열어 비교해 듣기)
-2) finalize : 고른 후보를 0.6B Base 로 복제해, 웹에서 쓸 한국어·영어 프리셋으로 정리
-              → voices/<id>/ref_ko.wav·ref_ko.txt (한국어 기준 녹음: 고른 후보)
-                voices/<id>/ref_en.wav·ref_en.txt (영어 기준 녹음: 0.6B 가 같은 목소리로 영어를 읽은 것)
+1) design   : 1.7B VoiceDesign 으로 프리셋마다 한국어 후보·영어 후보를 여러 개 만듦
+              → presets_work/<id>/take1.wav …     (한국어 후보, 한국어 문장)
+                presets_work/<id>/en_take1.wav …  (영어 후보, 영어 원어민 설명으로 따로 디자인)
+                presets_work/takes.html            (브라우저로 열어 비교해 듣기)
+2) finalize : 고른 후보를 0.6B Base 로 복제해, 웹에서 쓸 프리셋으로 정리
+              → voices/<id>/ref_ko.wav·ref_ko.txt, ref_en.wav·ref_en.txt (기준 녹음)
                 voices/<id>/preview_ko.wav·preview_en.wav (0.6B 로 읽은 미리 듣기), meta.json
-                voices/index.json (전체 목록)
+                voices/index.json (전체 목록, 웹이 읽는 파일)
 
-한국어·영어 판이 같은 사람 목소리가 되도록, 영어는 따로 디자인하지 않고(디자인은 할 때마다 다른 목소리가 나옴)
-한국어 기준 녹음을 0.6B 로 복제해 영어 문장을 읽혀 만든다.
-웹(0.6B)은 고른 언어의 ref_*.wav + ref_*.txt 로 그 목소리를 복제해 읽음. preview_*.wav 는 모델 없이 바로 들려줄 미리 듣기.
+영어판 만드는 방식
+- 기본(design): 영어는 "American ..." 원어민 설명으로 따로 디자인 → 발음이 자연스러움.
+  대신 한국어판과 같은 사람 목소리는 아님(나이·성격만 같음).
+- --en-from-ko : 한국어 기준 녹음을 0.6B 로 복제해 영어를 읽힘 → 같은 사람 목소리.
+  대신 한국어 억양이 섞일 수 있음. 영어 후보가 없는 프리셋도 이 방식으로 만듦.
 
 사용:
-  python make_presets.py design                      # 모든 프리셋, 후보 3개씩
-  python make_presets.py design --only kid_girl,news_f --takes 5
-  python make_presets.py finalize                    # 각 프리셋 take1 사용
-  python make_presets.py finalize --pick kid_girl=2 news_f=3
+  python make_presets.py design                        # 모든 프리셋, 한국어·영어 후보 3개씩
+  python make_presets.py design --lang ko --only kid_girl --takes 5
+  python make_presets.py finalize                      # 각 프리셋 후보 1 사용
+  python make_presets.py finalize --pick kid_girl=2 --pick-en kid_girl=3
+  python make_presets.py finalize --en-from-ko         # 영어도 한국어 목소리로
 """
 import argparse
 import gc
@@ -36,13 +40,15 @@ WORK = Path("presets_work")
 OUT = Path("voices")
 DESIGN_MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 CLONE_MODEL = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+LANG_NAME = {"ko": "Korean", "en": "English"}
+TAKE_PREFIX = {"ko": "take", "en": "en_take"}
 PREVIEW_TEXT = {
     "ko": "안녕하세요. 이 목소리로 여러분의 글을 읽어 드릴게요. 천천히 들어 보세요.",
     "en": "Hello! I will read your text in this voice. Take a listen.",
 }
 
-# id: 파일·웹에서 쓰는 이름 / ko·en: 화면에 보일 이름 / instruct: 목소리 설명(공식 예제처럼 영어)
-# text: 기준 녹음으로 읽힐 문장(그 인물이 할 법한 말, 5~8초 분량)
+# id: 파일·웹에서 쓰는 이름 / ko·en: 화면에 보일 이름 / instruct: 한국어판 목소리 설명(공식 예제처럼 영어)
+# instruct_en(없으면 자동): 영어판 목소리 설명 / text·text_en: 기준 녹음으로 읽힐 문장(5~8초 분량)
 PRESETS = [
     dict(id="kid_girl", ko="어린이 · 여자아이", en="Child, girl",
          instruct="Korean girl, about 8 years old, bright and cheerful, clear articulation, high pitch, lively pace",
@@ -111,6 +117,19 @@ PRESETS = [
 ]
 
 
+def instruct_for(p, lang):
+    """언어별 목소리 설명. 영어는 원어민 억양이 나오도록 'Korean' 을 'American' 으로 바꾸고 억양을 밝힘."""
+    if lang == "ko":
+        return p["instruct"]
+    if p.get("instruct_en"):
+        return p["instruct_en"]
+    return p["instruct"].replace("Korean ", "American ") + ", native American English accent"
+
+
+def text_for(p, lang):
+    return p["text"] if lang == "ko" else p["text_en"]
+
+
 def free(model):
     del model
     gc.collect()
@@ -128,91 +147,145 @@ def pick_presets(only):
     return sel
 
 
+def parse_langs(s):
+    langs = [x.strip() for x in s.split(",") if x.strip()]
+    bad = [x for x in langs if x not in LANG_NAME]
+    if bad or not langs:
+        raise SystemExit(f"--lang 은 ko, en 중에서 고르세요 (받은 값: {s})")
+    return langs
+
+
+def parse_picks(items, flag):
+    picks = {}
+    for x in items:
+        k, _, v = x.partition("=")
+        if not v.isdigit():
+            raise SystemExit(f"{flag} 형식이 틀렸습니다: {x} (예: kid_girl=2)")
+        picks[k] = int(v)
+    return picks
+
+
 def check_gpu():
     if not torch.cuda.is_available():
-        raise SystemExit("CUDA GPU 를 찾지 못했습니다. torch 를 CUDA 판으로 다시 설치하세요(README 명령 참고).")
+        raise SystemExit("CUDA GPU 를 찾지 못했습니다. torch 를 CUDA 판으로 다시 설치하세요.")
     print(f"[gpu] {torch.cuda.get_device_name(0)} · torch {torch.__version__}")
+
+
+def takes_of(pid, lang):
+    d = WORK / pid
+    if not d.exists():
+        return []
+    n = len(TAKE_PREFIX[lang])
+    return sorted(d.glob(f"{TAKE_PREFIX[lang]}[0-9]*.wav"), key=lambda f: int(f.stem[n:]))
 
 
 def write_takes_page():
     """후보 비교용 HTML: presets_work/takes.html"""
     rows = []
     for p in PRESETS:
-        d = WORK / p["id"]
-        takes = sorted(d.glob("take*.wav")) if d.exists() else []
-        if not takes:
-            continue
-        audios = "".join(
-            f'<div><b>{t.stem.replace("take", "후보 ")}</b><br><audio controls preload="none" src="{p["id"]}/{t.name}"></audio></div>'
-            for t in takes)
-        rows.append(f'<section><h2>{html.escape(p["ko"])} <small>({p["id"]})</small></h2>'
-                    f'<p>{html.escape(p["instruct"])}</p><p>“{html.escape(p["text"])}”</p><div class="takes">{audios}</div></section>')
+        blocks = []
+        for lang, label, flag in (("ko", "한국어", "--pick"), ("en", "영어", "--pick-en")):
+            takes = takes_of(p["id"], lang)
+            if not takes:
+                continue
+            n = len(TAKE_PREFIX[lang])
+            audios = "".join(
+                f'<div><b>후보 {t.stem[n:]}</b><br>'
+                f'<audio controls preload="none" src="{p["id"]}/{t.name}"></audio></div>'
+                for t in takes)
+            blocks.append(f'<h3>{label} <code>{flag} {p["id"]}=번호</code></h3>'
+                          f'<p>{html.escape(instruct_for(p, lang))}</p><p>“{html.escape(text_for(p, lang))}”</p>'
+                          f'<div class="takes">{audios}</div>')
+        if blocks:
+            rows.append(f'<section><h2>{html.escape(p["ko"])} <small>({p["id"]})</small></h2>{"".join(blocks)}</section>')
     page = ("<!doctype html><meta charset='utf-8'><title>Qwen3 프리셋 후보</title>"
             "<style>body{font-family:system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px}"
             "section{border-top:1px solid #ddd;padding:12px 0}.takes{display:flex;flex-wrap:wrap;gap:12px}"
-            "small{color:#888}p{color:#555;margin:4px 0}</style>"
-            "<h1>프리셋 후보</h1><p>마음에 드는 후보 번호를 골라 <code>finalize --pick id=번호</code> 로 확정하세요.</p>"
+            "h3{font-size:15px;margin:12px 0 4px}small{color:#888}p{color:#555;margin:4px 0}code{background:#eee;padding:0 4px}</style>"
+            "<h1>프리셋 후보</h1><p>마음에 드는 후보 번호를 골라 "
+            "<code>finalize --pick id=번호 --pick-en id=번호</code> 로 확정하세요.</p>"
             + "".join(rows))
     (WORK / "takes.html").write_text(page, encoding="utf-8")
 
 
-def design(presets, takes):
+def design(presets, takes, langs):
     check_gpu()
     model = Qwen3TTSModel.from_pretrained(DESIGN_MODEL, device_map=DEVICE, dtype=DTYPE)
     for p in presets:
         d = WORK / p["id"]
         d.mkdir(parents=True, exist_ok=True)
-        (d / "ref.txt").write_text(p["text"], encoding="utf-8")
-        for k in range(1, takes + 1):
-            torch.manual_seed(1000 + k)  # 후보마다 다른 결과, 다시 돌리면 같은 결과
-            wavs, sr = model.generate_voice_design(text=p["text"], language="Korean", instruct=p["instruct"])
-            sf.write(d / f"take{k}.wav", wavs[0], sr)
-            print(f"[design] {p['id']} 후보 {k}: {len(wavs[0]) / sr:.1f}s")
+        for lang in langs:
+            (d / f"ref_{lang}.txt").write_text(text_for(p, lang), encoding="utf-8")
+            for k in range(1, takes + 1):
+                torch.manual_seed((1000 if lang == "ko" else 2000) + k)  # 후보마다 다른 결과, 다시 돌리면 같은 결과
+                wavs, sr = model.generate_voice_design(
+                    text=text_for(p, lang), language=LANG_NAME[lang], instruct=instruct_for(p, lang))
+                sf.write(d / f"{TAKE_PREFIX[lang]}{k}.wav", wavs[0], sr)
+                print(f"[design] {p['id']} {lang} 후보 {k}: {len(wavs[0]) / sr:.1f}s")
     free(model)
     write_takes_page()
     print(f"\n후보를 비교해 들으세요: {(WORK / 'takes.html').resolve()}")
 
 
-def finalize(presets, picks):
+def finalize(presets, picks_ko, picks_en, en_from_ko):
     check_gpu()
     model = Qwen3TTSModel.from_pretrained(CLONE_MODEL, device_map=DEVICE, dtype=DTYPE)
 
     def clone(text, lang, prompt, seed):
         torch.manual_seed(seed)
-        wavs, sr = model.generate_voice_clone(text=text, language=lang, voice_clone_prompt=prompt)
+        wavs, sr = model.generate_voice_clone(text=text, language=LANG_NAME[lang], voice_clone_prompt=prompt)
         return wavs[0], sr
 
     for p in presets:
-        k = picks.get(p["id"], 1)
-        src = WORK / p["id"] / f"take{k}.wav"
-        if not src.exists():
-            print(f"[skip] {p['id']}: {src} 없음 (먼저 design 을 돌리세요)")
+        k_ko = picks_ko.get(p["id"], 1)
+        src_ko = WORK / p["id"] / f"{TAKE_PREFIX['ko']}{k_ko}.wav"
+        if not src_ko.exists():
+            print(f"[skip] {p['id']}: {src_ko} 없음 (먼저 design 을 돌리세요)")
             continue
         d = OUT / p["id"]
         d.mkdir(parents=True, exist_ok=True)
+
         # 한국어: 고른 후보가 기준 녹음
-        shutil.copyfile(src, d / "ref_ko.wav")
+        shutil.copyfile(src_ko, d / "ref_ko.wav")
         (d / "ref_ko.txt").write_text(p["text"], encoding="utf-8")
         prompt_ko = model.create_voice_clone_prompt(ref_audio=str(d / "ref_ko.wav"), ref_text=p["text"])
-        wav, sr = clone(PREVIEW_TEXT["ko"], "Korean", prompt_ko, 7)
+        wav, sr = clone(PREVIEW_TEXT["ko"], "ko", prompt_ko, 7)
         sf.write(d / "preview_ko.wav", wav, sr)
-        # 영어: 같은 목소리로 영어 기준 문장을 읽혀 기준 녹음을 만듦 → 그 녹음으로 다시 복제
-        wav, sr = clone(p["text_en"], "English", prompt_ko, 11)
-        sf.write(d / "ref_en.wav", wav, sr)
+
+        # 영어: 따로 디자인한 원어민 후보(기본) 또는 한국어 목소리 복제
+        k_en = picks_en.get(p["id"], 1)
+        src_en = WORK / p["id"] / f"{TAKE_PREFIX['en']}{k_en}.wav"
+        if not en_from_ko and src_en.exists():
+            shutil.copyfile(src_en, d / "ref_en.wav")
+            en_source, en_take = "design", k_en
+        else:
+            if not en_from_ko:
+                print(f"[note] {p['id']}: 영어 후보가 없어 한국어 목소리로 영어 기준 녹음을 만듭니다(억양이 섞일 수 있음)")
+            wav, sr = clone(p["text_en"], "en", prompt_ko, 11)
+            sf.write(d / "ref_en.wav", wav, sr)
+            en_source, en_take = "clone_from_ko", None
         (d / "ref_en.txt").write_text(p["text_en"], encoding="utf-8")
         prompt_en = model.create_voice_clone_prompt(ref_audio=str(d / "ref_en.wav"), ref_text=p["text_en"])
-        wav, sr = clone(PREVIEW_TEXT["en"], "English", prompt_en, 7)
+        wav, sr = clone(PREVIEW_TEXT["en"], "en", prompt_en, 7)
         sf.write(d / "preview_en.wav", wav, sr)
+
         meta = {
-            "id": p["id"], "name": {"ko": p["ko"], "en": p["en"]}, "instruct": p["instruct"], "take": k,
+            "id": p["id"], "name": {"ko": p["ko"], "en": p["en"]},
+            "instruct": {"ko": instruct_for(p, "ko"), "en": instruct_for(p, "en")},
+            "take": {"ko": k_ko, "en": en_take}, "en_source": en_source,
             "refs": {"ko": {"audio": "ref_ko.wav", "text": p["text"]}, "en": {"audio": "ref_en.wav", "text": p["text_en"]}},
             "previews": {"ko": "preview_ko.wav", "en": "preview_en.wav"}, "preview_text": PREVIEW_TEXT,
             "design_model": DESIGN_MODEL, "clone_model": CLONE_MODEL,
         }
         (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"[finalize] {p['id']} ← 후보 {k} · 한국어·영어 기준 녹음과 미리 듣기 완료")
+        how = f"후보 {k_en}" if en_take else "한국어 목소리 복제"
+        print(f"[finalize] {p['id']} ← 한국어 후보 {k_ko} · 영어 {how}")
     free(model)
-    # 전체 목록(웹이 읽는 파일). 경로는 voices/ 기준
+    write_index()
+
+
+def write_index():
+    """웹이 읽는 전체 목록 voices/index.json. 경로는 voices/ 기준"""
     index = []
     for p in PRESETS:
         m = OUT / p["id"] / "meta.json"
@@ -220,36 +293,33 @@ def finalize(presets, picks):
             continue
         meta = json.loads(m.read_text(encoding="utf-8"))
         index.append({
-            "id": meta["id"], "name": meta["name"],
+            "id": meta["id"], "name": meta["name"], "instruct": meta["instruct"], "en_source": meta["en_source"],
             "refs": {lang: {"audio": f"{meta['id']}/{r['audio']}", "text": r["text"]} for lang, r in meta["refs"].items()},
             "previews": {lang: f"{meta['id']}/{f}" for lang, f in meta["previews"].items()},
         })
-    (OUT / "index.json").write_text(json.dumps({"version": 2, "languages": ["ko", "en"], "voices": index},
+    (OUT / "index.json").write_text(json.dumps({"version": 3, "languages": ["ko", "en"], "voices": index},
                                                ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n완료: {OUT.resolve()} (목소리 {len(index)}개 × 한국어·영어)")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Qwen3-TTS 한국어 목소리 프리셋 만들기")
+    ap = argparse.ArgumentParser(description="Qwen3-TTS 목소리 프리셋 만들기 (한국어·영어)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("design", help="1.7B VoiceDesign 으로 후보 만들기")
     a.add_argument("--only", default="", help="쉼표로 구분한 프리셋 id")
-    a.add_argument("--takes", type=int, default=3, help="프리셋마다 후보 수(기본 3)")
+    a.add_argument("--takes", type=int, default=3, help="프리셋·언어마다 후보 수(기본 3)")
+    a.add_argument("--lang", default="ko,en", help="만들 언어: ko,en(기본) · ko · en")
     b = sub.add_parser("finalize", help="고른 후보로 0.6B 프리셋 만들기")
     b.add_argument("--only", default="", help="쉼표로 구분한 프리셋 id")
-    b.add_argument("--pick", nargs="*", default=[], help="id=후보번호 (예: kid_girl=2)")
+    b.add_argument("--pick", nargs="*", default=[], help="한국어 id=후보번호 (예: kid_girl=2)")
+    b.add_argument("--pick-en", nargs="*", default=[], help="영어 id=후보번호 (예: kid_girl=3)")
+    b.add_argument("--en-from-ko", action="store_true", help="영어도 한국어 목소리로(같은 사람, 억양이 섞일 수 있음)")
     args = ap.parse_args()
     presets = pick_presets(args.only)
     if args.cmd == "design":
-        design(presets, max(1, args.takes))
+        design(presets, max(1, args.takes), parse_langs(args.lang))
     else:
-        picks = {}
-        for x in args.pick:
-            k, _, v = x.partition("=")
-            if not v.isdigit():
-                raise SystemExit(f"--pick 형식이 틀렸습니다: {x} (예: kid_girl=2)")
-            picks[k] = int(v)
-        finalize(presets, picks)
+        finalize(presets, parse_picks(args.pick, "--pick"), parse_picks(args.pick_en, "--pick-en"), args.en_from_ko)
 
 
 if __name__ == "__main__":
