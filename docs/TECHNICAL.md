@@ -18,6 +18,10 @@
 | `coi-sw.js` | 서비스 워커. 교차 출처 격리(COOP/COEP, WASM 다중 스레드용) + 앱 파일 보관(오프라인 실행) |
 | `manifest.webmanifest`, `icons/` | 홈 화면에 추가(앱 설치)용 정보와 아이콘 |
 | `vendor/ort/` | onnxruntime-web 1.22.0 `dist/` 파일 3개(수정 없음). jsDelivr 에서 못 받을 때 쓰는 대비 사본 |
+| `qwen.html`, `qwen.js`, `qwen.css` | Qwen3 화면(음성 합성 / 보이스 디자인). 엔진은 GPU 서버 연결 → 브라우저 엔진 순서 |
+| `qwen/voices/` | 목소리 프리셋 `index.json` 과 `<id>/ref_{ko,en}.wav·txt`, `preview_{ko,en}.wav` |
+| `qwen/engine/` | 브라우저 엔진. `manifest.json`(진입 파일·모델), `qwen3.js`(화면 쪽 창구·글 나누기·24kHz 변환), `worker.js`, `libwhisper.js/.wasm`(CrispASR 빌드) |
+| `tools/qwen3/` | `make_presets.py`(프리셋 만들기), `server.py`(GPU 서버, FastAPI) |
 | `licenses/` | 모델·코드·런타임 라이선스 원문 |
 
 ## 엔진
@@ -91,6 +95,18 @@
 
 앱 파일은 서비스 워커가 Cache Storage(`tts-studio-app`)에 보관하고, 네트워크가 끊기면 보관본을 씀. 모델 파일(`supertonic3-aafc6e3`)과 함께 있으면 인터넷 없이 열고 합성할 수 있음.
 
+## Qwen3 브라우저 엔진
+- 런타임: [CrispASR](https://github.com/CrispStrobe/CrispASR)(MIT)의 WebAssembly 빌드. 다중 스레드라 `crossOriginIsolated` 가 필요.
+  ```
+  ./build-wasm.sh --proxy-to-pthread -- "-DCMAKE_CXX_FLAGS=-msimd128 -include cstdlib"
+  # 결과 libwhisper.js, libwhisper.wasm → qwen/engine/
+  ```
+- 모델: Hugging Face `cstr/qwen3-tts-0.6b-base-GGUF` 의 `q4_k`(533MB, 기본) 또는 `q8_0`(986MB) + `cstr/qwen3-tts-tokenizer-12hz-GGUF`(358MB). Cache Storage `tts-studio-qwen3` 에 보관.
+- 목소리: 프리셋 `ref_{lang}.wav` 를 24kHz 모노로 바꿔 넣고 `ref_{lang}.txt` 를 함께 씀(목소리 복제).
+- 글은 48자 안팎으로 나눠 차례로 합성하고 0.25초 쉼으로 이음(긴 조각은 코덱 메모리가 넘침).
+- 스레드: `max(2, min(6, hardwareConcurrency - 1))`.
+- 휴대폰은 쓰지 않음(메모리). 보이스 디자인(1.7B)은 서버 연결에서만.
+
 ## 로컬 실행
 ```
 python3 -m http.server 8000
@@ -106,4 +122,5 @@ python3 -m http.server 8000
 - 모델: BigScience Open RAIL-M — 사용 제한(Attachment A)과 AI 생성물 표시 의무. 화면에 `AI 음성` 표시가 있습니다.
 - `tts.js` 는 Supertonic 웹 예제(`web/helper.js`, MIT)를 바탕으로 다시 작성.
 - onnxruntime-web: MIT.
+- Qwen3-TTS 모델: Apache-2.0. CrispASR 빌드: MIT.
 - 자세한 내용: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)

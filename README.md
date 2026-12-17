@@ -157,15 +157,41 @@ Mac 은 `Ctrl` 대신 `⌘`, `Alt` 대신 `⌥` 입니다.
 - 태그 학습 데이터가 주로 한국어·영어·일본어입니다. 기본값 `자동` 은 한국어·영어·일본어·언어 미지정에서만 태그를 쓰고, 그 밖의 언어에서는 태그를 빼고 읽습니다. 다른 언어에서도 쓰려면 `항상 그대로` 로 바꾸세요.
 - `실험 태그 +7` 을 누르면 헛기침 `<clear-throat>` · 기침 `<cough>` · 재채기 `<sneeze>` · 훌쩍 `<sniff>` · 끙 `<groan>` · 하품 `<yawn>` · 음… `<hmm>` 이 점선 버튼으로 나옵니다. 공식 문서에 없는 목록이라 효과가 없거나 글자로 읽힐 수 있습니다.
 
-## Qwen3 화면 (준비 중)
+## Qwen3 화면
 
 머리줄의 `Qwen3` 탭(`qwen.html`)은 [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)(Apache-2.0) 중심 화면입니다.
 
 - **음성 합성**: 1.7B VoiceDesign 으로 미리 만든 목소리 프리셋(한국어·영어 각각)을 골라 미리 듣고, 0.6B Base 로 글을 읽힙니다.
-- **보이스 디자인**: 목소리를 글로 설명해 새 목소리를 만듭니다(1.7B, PC 브라우저 WebGPU 시험 중).
-- 지금은 화면만 열려 있습니다. 프리셋 녹음과 브라우저 합성 엔진은 붙이는 중이며, 붙기 전에는 `준비 중`으로 보입니다.
+- **보이스 디자인**: 목소리를 글로 설명해 새 목소리를 만듭니다. 1.7B 라 GPU 서버 연결이 필요합니다.
+
+합성은 두 가지 방법 중 하나로 돕니다.
+
+| 방법 | 준비 | 속도 | 보이스 디자인 |
+|---|---|---|---|
+| 브라우저 엔진 (기본) | 없음. 처음 한 번 약 891MB(모델 533MB + 코덱 358MB)를 받아 기기에 저장 | PC CPU 로 돌아 느림(문장 하나에 수십 초) | 안 됨 |
+| GPU 서버 연결 | NVIDIA GPU PC 에서 `tools/qwen3/server.py` 실행 | 빠름 | 됨 |
+
+- 브라우저 엔진은 [CrispASR](https://github.com/CrispStrobe/CrispASR)(MIT)를 WebAssembly 로 빌드한 것입니다(`qwen/engine/`). 긴 글은 짧게 나눠 차례로 읽습니다.
 - 모델이 커서 합성은 PC 전용입니다. 휴대폰에서는 미리 듣기만 됩니다.
-- 프리셋 제작 도구: [`tools/qwen3/make_presets.py`](tools/qwen3/make_presets.py) (NVIDIA GPU). 결과 `voices/` 를 `qwen/voices/` 에 넣으면 화면에 나타납니다.
+- 시크릿 창처럼 저장이 막힌 브라우저에서는 매번 다시 받습니다.
+
+### 프리셋 만들기 (NVIDIA GPU)
+
+```bash
+python tools/qwen3/make_presets.py design            # 프리셋마다 한국어·영어 후보 3개씩
+python tools/qwen3/make_presets.py finalize          # 고른 후보로 voices/ 만들기
+```
+
+만들어진 `voices/` 를 `qwen/voices/` 에 넣으면 사이트 목록에 나타나고, 브라우저 엔진이 그 목소리로 읽습니다.
+
+### GPU 서버 연결
+
+```bash
+python tools/qwen3/server.py                         # 서버 PC: 127.0.0.1:9880
+ssh -L 9880:localhost:9880 사용자@서버주소             # 내 PC: 터널
+```
+
+Qwen3 탭 위쪽 `서버 연결` 에 `http://localhost:9880` 을 넣고 연결합니다. 서버의 목소리 목록과 보이스 디자인을 바로 씁니다.
 
 ## 잘 쓰는 요령
 
