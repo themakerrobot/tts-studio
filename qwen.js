@@ -7,9 +7,12 @@
 //        { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal, onPart }) → { pcm, sampleRate } }
 //      보이스 디자인(1.7B)은 브라우저에서 돌리기에 커서 서버에서만 씀
 // 목소리 목록(서버 연결 전): qwen/voices/index.json (tools/qwen3/make_presets.py finalize 결과를 올린 것)
+// 내 목소리: 마이크로 녹음해 이 기기(IndexedDB)에만 저장한 목소리(qwen-my.js). 목록 맨 앞에 붙음
+//   브라우저 엔진은 녹음 WAV 로 그 자리에서 목소리를 계산, GPU 서버는 /synth_ref 로 녹음을 함께 보냄
 import { t, setUiLang, uiLang, applyDom } from './i18n.js';
 import { isMobileDevice } from './tts-client.js';
 import { createDebug } from './qwen-debug.js';
+import { myStore, setupRecorder, exportVoice } from './qwen-my.js';
 
 // 디버그 기록(늘 남김). 주소에 ?debug 를 붙이면 화면 아래에 기록 창이 뜸
 const dbg = createDebug();
@@ -39,7 +42,7 @@ const root = document.documentElement;
 const el = Object.fromEntries(['engine', 'uiBtn', 'themeBtn', 'tabSynth', 'tabDesign', 'panelSynth', 'panelDesign', 'enNote',
   'pendingNote', 'voiceGrid', 'selName', 'qText', 'qCount', 'qExample', 'qMake', 'qMakeLabel', 'qMakeNote', 'qResult', 'qAudio',
   'qSave', 'dInstruct', 'dChips', 'dText', 'dMake', 'dMakeLabel', 'dMakeNote', 'dResult', 'dAudio', 'dSave',
-  'srvCard', 'srvUrl', 'srvBtn', 'srvMsg', 'toast'].map((id) => [id, $(id)]));
+  'srvCard', 'srvUrl', 'srvBtn', 'srvMsg', 'toast', 'myAdd'].map((id) => [id, $(id)]));
 
 /* ================= 상태 ================= */
 const saved = store.get(STATE_KEY, {});
@@ -52,7 +55,9 @@ const state = {
   dText: typeof saved.dText === 'string' ? saved.dText : '',
 };
 const srvSaved = store.get(SERVER_KEY, {});
-let voices = [];
+let voices = [];               // 화면에 보이는 목록 = 내 목소리 + 사이트(또는 서버) 프리셋
+let siteVoices = [];
+let myVoices = [];
 let voicesBase = SITE_VOICES;
 let engine = null;            // { kind: 'server' | 'browser', ... }
 let browserEngine = null;     // 브라우저 엔진 정보(서버를 끊었을 때 되돌아갈 곳)
@@ -137,15 +142,33 @@ async function loadVoices(base) {
     const r = await fetch(`${base}index.json`, { cache: 'no-cache' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
-    voices = Array.isArray(data.voices) ? data.voices : [];
+    siteVoices = Array.isArray(data.voices) ? data.voices : [];
     voicesBase = base;
   } catch (e) {
     console.warn('[qwen] 목소리 목록을 받지 못함', e);
-    voices = []; voicesBase = base;
+    siteVoices = []; voicesBase = base;
   }
+  mergeVoices();
+}
+function mergeVoices() {
+  voices = [...myVoices, ...siteVoices];
   if (!voices.some((v) => v.id === state.voice && isReady(v))) {
     state.voice = (voices.find(isReady) || voices.find((v) => v.id === state.voice) || voices[0])?.id || '';
   }
+}
+// 내 목소리(기기 저장) → 목록 항목. 녹음한 언어의 대본으로 두 언어 모두 읽음(녹음한 언어가 가장 자연스러움)
+async function loadMyVoices() {
+  for (const v of myVoices) URL.revokeObjectURL(v.previews.ko);
+  const list = await myStore.list();
+  myVoices = list.map((r) => {
+    const url = URL.createObjectURL(new Blob([r.wav], { type: 'audio/wav' }));
+    return {
+      id: r.id, my: true, rec: r, name: { ko: r.name, en: r.name }, instruct: {},
+      refs: { ko: { text: r.text }, en: { text: r.text } }, previews: { ko: url, en: url },
+    };
+  });
+  dbg.log(`my voices ${myVoices.length}`);
+  mergeVoices();
 }
 
 // 미리 듣기: 한 번에 하나. 같은 카드를 다시 누르면 멈춤.
@@ -160,7 +183,7 @@ function playPreview(v) {
   if (previewing === v.id) { stopPreview(); return; }
   el.qAudio.pause(); el.dAudio.pause();
   previewing = v.id;
-  previewAudio.src = voicesBase + v.previews[state.lang];
+  previewAudio.src = v.my ? v.previews[state.lang] : voicesBase + v.previews[state.lang];
   previewAudio.play().catch(() => { previewing = ''; markPreview(); });
   markPreview();
 }
@@ -187,11 +210,33 @@ function renderVoices() {
   const anyReady = voices.some(isReady);
   el.pendingNote.hidden = !voices.length || anyReady;
   if (!voices.some((v) => v.id === state.voice) && voices[0]) state.voice = voices[0].id;
+  // 두 묶음: 업로드한 목소리(녹음·가져오기, 이 기기에만) → 기본 목소리(사이트·서버 프리셋)
+  const head = (key, n) => {
+    const h = document.createElement('div');
+    h.className = 'q-group'; h.setAttribute('role', 'presentation');
+    const b = document.createElement('b'); b.textContent = t(key);
+    const c = document.createElement('span'); c.textContent = n;
+    h.append(b, c);
+    el.voiceGrid.append(h);
+  };
+  const canAdd = !el.myAdd.hidden;
+  if (myVoices.length || canAdd) head('q.grp.mine', myVoices.length);
+  if (!myVoices.length && canAdd) {
+    const e = document.createElement('button');
+    e.type = 'button'; e.className = 'q-empty';
+    e.innerHTML = '<svg class="ic"><use href="#i-mic"/></svg>';
+    const s = document.createElement('span'); s.textContent = t('q.grp.mineEmpty');
+    e.append(s);
+    e.onclick = () => el.myAdd.click();
+    el.voiceGrid.append(e);
+  }
+  let baseHead = false;
   voices.forEach((v) => {
-    const [cat, detail] = nameOf(v).split(/\s*[·,]\s*/);
+    if (!v.my && !baseHead) { baseHead = true; head('q.grp.base', voices.length - myVoices.length); }
+    const [cat, detail] = v.my ? [nameOf(v), ''] : nameOf(v).split(/\s*[·,]\s*/);
     const ready = isReady(v);
     const card = document.createElement('div');
-    card.className = 'q-voice';
+    card.className = v.my ? 'q-voice mine' : 'q-voice';
     card.dataset.id = v.id;
     card.setAttribute('role', 'radio');
     card.setAttribute('aria-checked', v.id === state.voice);
@@ -214,7 +259,22 @@ function renderVoices() {
     if (detail) { const s = document.createElement('span'); s.textContent = detail; txt.append(s); }
     // 일부만 준비됐을 때만 카드마다 '준비 중' 표시(모두 준비 중이면 위 안내 한 줄로 충분)
     if (!ready && anyReady) { const p = document.createElement('span'); p.className = 'q-tag'; p.textContent = t('q.pending'); txt.append(p); }
+    if (v.my) { const m = document.createElement('span'); m.className = 'q-mine'; m.textContent = t('q.my.tag', { lang: t(`q.lang.${v.rec.lang}`) }); txt.append(m); }
     card.append(pv, txt);
+    if (v.my) {
+      const exp = document.createElement('button');
+      exp.type = 'button'; exp.className = 'q-del q-exp'; exp.tabIndex = -1;
+      exp.title = t('q.my.export', { name: nameOf(v) }); exp.setAttribute('aria-label', exp.title);
+      exp.innerHTML = '<svg class="ic"><use href="#i-download"/></svg>';
+      exp.onclick = (e) => { e.stopPropagation(); exportMyVoice(v); };
+      card.append(exp);
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'q-del'; del.tabIndex = -1;
+      del.title = t('q.my.del', { name: nameOf(v) }); del.setAttribute('aria-label', del.title);
+      del.innerHTML = '<svg class="ic"><use href="#i-x"/></svg>';
+      del.onclick = (e) => { e.stopPropagation(); deleteMyVoice(v); };
+      card.append(del);
+    }
     const chk = document.createElement('span'); chk.className = 'q-chk'; chk.innerHTML = '<svg class="ic"><use href="#i-check"/></svg>';
     card.append(chk);
     card.onclick = () => selectVoice(v.id);
@@ -238,6 +298,48 @@ el.voiceGrid.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
 });
+
+/* ================= 내 목소리 ================= */
+const recorder = setupRecorder({ log: (m) => dbg.log(m) });
+el.myAdd.hidden = MOBILE && !MOBILE_EXP; // iPhone·iPad 는 합성이 안 되므로 녹음도 감춤
+el.myAdd.onclick = () => {
+  stopPreview();
+  recorder.open({
+    lang: state.lang, count: myVoices.length,
+    onSaved: async (r) => {
+      await loadMyVoices();
+      state.voice = r.id;
+      renderVoices(); renderCompose(); persist();
+      toast(t('q.my.saved', { name: r.name }));
+    },
+    onImported: async (list) => {
+      await loadMyVoices();
+      if (list[0]) state.voice = list[0].id;
+      renderVoices(); renderCompose(); persist();
+      toast(t('q.my.imported', { n: list.length, name: list[0]?.name || '' }));
+    },
+  });
+};
+// 내보내기: 녹음·대본·이름을 JSON 파일 하나로(다른 기기·브라우저에서 '목소리 파일 가져오기')
+function exportMyVoice(v) {
+  const { blob, name } = exportVoice(v.rec);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  dbg.log(`my voice exported ${v.id} ${blob.size}B`);
+  toast(t('q.my.exported', { name: nameOf(v) }));
+}
+async function deleteMyVoice(v) {
+  if (making || !confirm(t('q.my.delConfirm', { name: nameOf(v) }))) return;
+  stopPreview();
+  try { await myStore.del(v.id); } catch (e) { toast(t('q.my.saveFail'), true); return; }
+  dbg.log(`my voice deleted ${v.id}`);
+  await loadMyVoices();
+  renderVoices(); renderCompose(); persist();
+  toast(t('q.my.deleted', { name: nameOf(v) }));
+}
 
 /* ================= 만드는 중 표시 ================= */
 function startMaking(kind) {
@@ -349,9 +451,23 @@ el.qMake.onclick = async () => {
   const signal = startMaking('synth');
   try {
     let blob, secs;
-    if (engine.kind === 'server') {
+    if (engine.kind === 'server' && v.my) {
+      if (!engine.custom) throw new Error(t('q.my.srvOld'));
+      ({ blob, secs } = await engine.synthRef({ wav: v.rec.wav, refText: v.rec.text, lang, text, signal }));
+      engine.loaded.clone = true;
+    } else if (engine.kind === 'server') {
       ({ blob, secs } = await engine.synth({ voice: v.id, lang, text, signal }));
       engine.loaded.clone = true;
+    } else if (v.my) {
+      store.set(CRASH_KEY, Date.now());
+      const inst = await browserInstance(signal);
+      making.step = t('q.br.prep');
+      dbg.log(`voice source my ${v.id} ${v.rec.wav.byteLength}B ${v.rec.sec.toFixed(1)}s`);
+      const { pcm, sampleRate } = await inst.synthesize({
+        text, language: LANG_NAME[lang], refAudio: v.rec.wav, refText: v.rec.text, voiceKey: `my:${v.id}`, signal,
+        onPart: (i, n) => { making.step = t('q.br.part', { i, n }); renderCompose(); },
+      });
+      blob = encodeWav(pcm, sampleRate); secs = pcm.length / sampleRate;
     } else {
       const ref = v.refs[lang];
       store.set(CRASH_KEY, Date.now());
@@ -449,9 +565,16 @@ function serverEngine(url, health) {
     const blob = await r.blob();
     return { blob, secs: Number(r.headers.get('X-Duration')) || 0 };
   };
+  const b64 = (buf) => {
+    const u8 = new Uint8Array(buf);
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
   return {
-    kind: 'server', url, device: health.device, loaded: { ...health.loaded },
+    kind: 'server', url, device: health.device, loaded: { ...health.loaded }, custom: !!health.custom,
     synth: ({ voice, lang, text, signal }) => post('/synth', { voice, lang, text }, signal),
+    synthRef: ({ wav, refText, lang, text, signal }) => post('/synth_ref', { audio: b64(wav), ref_text: refText, lang, text }, signal),
     design: ({ instruct, lang, text, signal }) => post('/design', { instruct, lang, text, seed: Math.floor(Math.random() * 1e6) }, signal),
   };
 }
@@ -612,6 +735,7 @@ if (store.get(CRASH_KEY, 0)) {
   try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
   setTimeout(() => toast(t(MOBILE ? 'q.br.crashedMobile' : 'q.br.crashed'), true), 800);
 }
+await loadMyVoices();
 await loadVoices(SITE_VOICES);
 renderAll();
 // 전에 연결했던 서버가 있으면 조용히 다시 연결해 봄(안 되면 사이트 프리셋 + 브라우저 엔진)

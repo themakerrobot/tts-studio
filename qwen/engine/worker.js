@@ -4,7 +4,9 @@
 //   2) 모듈은 최상위에서 만들고, onmessage 안에서 처음 만들지 않음
 // 받는 메시지: { id, type: 'load', urls: { model, codec }, sizes: { model, codec }, threads }
 //             { id, type: 'voice', key, pack: ArrayBuffer }        (보이스 팩 GGUF: 미리 계산한 목소리. 계산 없이 읽기만 함)
-//             { id, type: 'voice', key, wav: ArrayBuffer, text }   (기준 녹음: 그 자리에서 계산. 기기에 따라 멈출 수 있음)
+//             { id, type: 'voice', key, wav: ArrayBuffer, text }   (기준 녹음: 그 자리에서 계산. 내 목소리 녹음도 이 길)
+//               목소리 넣기는 계산 스레드에서 비동기로 함(ttsSetVoiceAsync, 이 저장소의 CrispASR 패치).
+//               예전 동기 ttsSetVoice 는 워커 주 스레드를 막은 채 계산 스레드를 새로 띄우려다 기기에 따라 멈췄음
 //             { id, type: 'synth', text, lang, seed?, maxFrames? }   (seed: 샘플링 시드, maxFrames: 이 조각의 프레임 상한)
 // 보내는 메시지: { id, ok, ... } | { id, error } | { type: 'progress', label, got, total, cached } | { type: 'log', msg }
 //             { type: 'beat', busy, sec }  (일하는 동안 5초마다. 디버그 기록에서 멈춤과 느림을 가름)
@@ -145,7 +147,14 @@ function main() {
     const bytes = new Uint8Array(pack || wav);
     put(path, bytes);
     const t = Date.now();
-    const rc = M.ttsSetVoice(path, pack ? '' : text);
+    let rc;
+    if (M.ttsSetVoiceAsync) {
+      const r = await new Promise((resolve) => M.ttsSetVoiceAsync(path, pack ? '' : text, resolve));
+      if (r && typeof r === 'object' && r.error) { drop(path); setBusy(null); throw new Error(`ttsSetVoiceAsync: ${r.error}`); }
+      rc = r;
+    } else {
+      rc = M.ttsSetVoice(path, pack ? '' : text);
+    }
     log(`voice ${pack ? 'pack' : 'wav'} rc=${rc} ${Date.now() - t}ms (${bytes.byteLength} bytes)`);
     drop(path);
     setBusy(null);

@@ -98,20 +98,26 @@
 ## Qwen3 브라우저 엔진
 - 런타임: [CrispASR](https://github.com/CrispStrobe/CrispASR)(MIT)의 WebAssembly 빌드. 다중 스레드라 `crossOriginIsolated` 가 필요.
   ```
-  git apply tools/qwen3/crispasr-qwen3-max-frames.patch   # 이 저장소의 패치(아래 '프레임 상한')
+  git apply tools/qwen3/crispasr-qwen3.patch   # 이 저장소의 패치(아래 '프레임 상한')
   ./build-wasm.sh --proxy-to-pthread -- "-DCMAKE_CXX_FLAGS=-msimd128 -include cstdlib"
   # 결과 libwhisper.js, libwhisper.wasm → qwen/engine/
   ```
-  패치: `sessionSetMaxNewTokens(n)` 이 qwen3 의 디코드 프레임 상한(`max_codec_steps`)도 바꾸게 함(원본은 qwen3 에 안 먹음).
+  패치 두 가지:
+  - `sessionSetMaxNewTokens(n)` 이 qwen3 의 디코드 프레임 상한(`max_codec_steps`)도 바꾸게 함(원본은 qwen3 에 안 먹음)
+  - `ttsSetVoiceAsync(path, refText, cb)`: 목소리 넣기를 계산 스레드에서 비동기로. 원래 `ttsSetVoice` 는 워커 주 스레드를 막은 채 기준 녹음(WAV)의 화자·코덱 인코더를 돌리며 계산 스레드를 새로 띄우려다 기기에 따라 멈췄음(스레드 6에서 재현 → 패치 후 3초 안팎)
 - 모델: Hugging Face `cstr/qwen3-tts-0.6b-base-GGUF` 의 `q4_k`(533MB, 기본) 또는 `q8_0`(986MB) + `cstr/qwen3-tts-tokenizer-12hz-GGUF`(358MB). Cache Storage `tts-studio-qwen3` 에 보관.
-- 목소리: 프리셋마다 미리 계산한 보이스 팩 `voice_{lang}.gguf`(화자 임베딩 1024 + 기준 코드 T×16, 7~13KB)를 읽기만 함. 기준 녹음(WAV)을 그 자리에서 계산하는 길은 엔진 주 스레드에서 동기로 돌아 휴대폰·코어 많은 PC 에서 멈춤 → 팩이 없을 때만 씀.
+- 목소리: 프리셋마다 미리 계산한 보이스 팩 `voice_{lang}.gguf`(화자 임베딩 1024 + 기준 코드 T×16, 7~13KB)를 읽기만 함. 팩이 없거나 내 목소리면 기준 녹음(WAV)을 그 자리에서 계산(`ttsSetVoiceAsync`, 3~4초).
   팩 만들기: `tools/qwen3/bake_voice.cpp`(CrispASR C API, 브라우저 엔진과 같은 C++ 계산)로 값을 뽑고 `tools/qwen3/make_voice_packs.py` 가 GGUF 로 묶음. 같은 시드에서 WAV 로 넣은 것과 결과가 같음. 파이썬 qwen-tts 로 계산한 값은 조금 달라 문장에 따라 결과가 바뀌어 쓰지 않음.
 - 글은 40자 안팎으로 나눠 차례로 합성하고 0.25초 쉼으로 이음(긴 조각은 코덱 메모리가 넘침).
 - 끝맺음 실패(폭주): 모델이 확률적으로 말을 끝내지 못할 때가 있음(같은 문장·목소리·시드면 늘 같음, WAV·팩 모두). 엔진 기본 상한은 240프레임(19.2초)이고, 그 긴 소리를 복원하다 WASM 메모리(4GB)가 넘쳐 `GGML_ASSERT(rc == 0)`(스레드 생성 실패)로 죽음.
   - 프레임 상한: 조각마다 `min(200, 글자 수 × 4 + 30)`(정상은 글자당 1.3~3프레임) → 폭주해도 짧게 끊김
   - 상한에 닿으면 시드를 바꿔(42 → 4242 → 777) 그 조각만 다시 만듦. 셋 다 닿으면 끊긴 소리를 씀
   - 워커가 죽거나(`Aborted(` 기록, `onerror`) 멈추면(60초) 새로 띄우고 모델을 기기 저장소에서 다시 읽은 뒤 다음 시드로 이어 감(한 번 만들기에 최대 2회)
-- 스레드: `max(2, min(4, hardwareConcurrency - 1))`. 목소리 넣기(`ttsSetVoice`)가 워커 주 스레드에서 동기로 돌며 계산 스레드를 따로 띄우는데, 미리 만든 스레드 풀(8개)이 모자라면 멈춤(6개에서 재현, 4·5개는 정상). 워커가 60초 동안 소식이 없으면 끄고 새 워커로 이어 감.
+- 스레드: `max(2, min(4, hardwareConcurrency - 1))`. 워커가 60초 동안 소식이 없으면 끄고 새 워커로 이어 감.
+- 내 목소리(`qwen-my.js`): 마이크(`MediaRecorder`, 에코·잡음 줄이기 켬) 또는 소리 파일 → 24kHz 모노 16bit WAV(앞뒤 무음 자르기·크기 0.9·최대 20초) → IndexedDB `tts-studio-qwen-my`(`voices`: `{ id, name, lang, text, wav, sec, created, consent }`). 목록 맨 앞 `업로드한 목소리` 묶음.
+  - 녹음한 언어의 대본으로 두 언어 모두 읽음(녹음한 언어가 가장 자연스러움).
+  - 내보내기 파일: `{ type: 'tts-studio-qwen-voice', version: 1, name, lang, text, sec, created, consent: true, wav: base64 }`, 이름 `qwen3-voice-YYYYMMDD-HHMM.json`. 가져올 때 WAV 형식이 다르면 다시 다듬음.
+  - GPU 서버: `/health` 의 `custom: true` 일 때 `POST /synth_ref { audio: base64 WAV, ref_text, lang, text }`. 서버는 녹음을 디스크에 쓰지 않고 복제 프롬프트만 메모리에 최근 8개 둠.
 - 메모리(Chromium 렌더러 최대 RSS, q4): 최대 약 2.6GB, 합성 중 약 2.3GB. 모델 파일은 미리 잡은 버퍼 하나에 받고(기기 저장은 `tee` 로 동시에), 가상 파일이 그 버퍼를 복사 없이 쓰며(`canOwn`), 엔진이 읽은 뒤 바로 지움. 모델을 열고 지운 다음에 코덱을 받음. 나머지는 엔진 쪽(가중치, KV 캐시 4096 칸, 코덱 F16→F32 변환본)이라 엔진 소스를 고치지 않고는 더 줄지 않음.
 - 휴대폰: Android 만 실험으로 엶(`navigator.deviceMemory` < 4 이면 막음). iPhone·iPad 는 미리 듣기만. 엔진을 쓰는 동안 `localStorage` 에 표시를 두고, 다음에 열 때 남아 있으면 페이지가 강제로 닫혔던 것으로 보고 알림.
 - 보이스 디자인(1.7B)은 서버 연결에서만.

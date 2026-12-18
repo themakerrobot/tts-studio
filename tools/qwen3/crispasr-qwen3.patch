@@ -1,3 +1,28 @@
+diff --git a/bindings/javascript/session_async_audio.h b/bindings/javascript/session_async_audio.h
+index d50a8ab..73171c4 100644
+--- a/bindings/javascript/session_async_audio.h
++++ b/bindings/javascript/session_async_audio.h
+@@ -31,6 +31,20 @@ static void binding_register_async_audio() {
+                                                       },
+                                                       std::move(callback));
+              }));
++    // Voice prompt on the compute pthread. The synchronous ttsSetVoice runs on the
++    // runtime main thread, where a WAV prompt (speaker + codec encoders) blocks it
++    // while ggml needs new pthreads — on some devices it never returns.
++    function("ttsSetVoiceAsync", optional_override([](const std::string& path, const std::string& ref_text, val callback) {
++                 binding_check_reentry();
++                 browser_dispatch<int>(
++                     [path, ref_text]() {
++                         if (!g_tts_session)
++                             return -1;
++                         return crispasr_session_set_voice(g_tts_session, path.c_str(),
++                                                           ref_text.empty() ? nullptr : ref_text.c_str());
++                     },
++                     [](int& rc) { return val(rc); }, std::move(callback));
++             }));
+ }
+ #else
+ static void binding_register_async_audio() {}
 diff --git a/src/crispasr_c_api.cpp b/src/crispasr_c_api.cpp
 index 38edaa8..a1a379c 100644
 --- a/src/crispasr_c_api.cpp

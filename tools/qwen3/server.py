@@ -4,6 +4,8 @@
 - 음성 합성: 프리셋(voices/<id>/ref_*.wav + ref_*.txt)을 0.6B Base 로 복제해 글을 읽음
 - 보이스 디자인: 목소리 설명(instruct)으로 1.7B VoiceDesign 이 새 목소리로 읽음
 - 프리셋 목록·미리 듣기 파일도 이 서버가 내줌
+- 내 목소리: 사이트에서 녹음한 기준 녹음(WAV)과 대본을 요청에 담아 보내면 그 목소리로 읽음(/synth_ref)
+  녹음은 디스크에 저장하지 않고, 같은 녹음을 다시 쓸 때를 위해 메모리에만 최근 8개를 둠
   · finalize 한 목소리(voices/<id>/)가 있으면 그것을 씀
   · 없으면 design 만 끝난 후보(presets_work/<id>/take1.wav, en_take1.wav)를 그대로 기준 녹음·미리 듣기로 씀
     → finalize 전에도 웹에서 바로 합성 가능. 다른 후보를 쓰려면 --pick id=번호 / --pick-en id=번호
@@ -20,6 +22,8 @@
   python server.py --mock               # GPU·모델 없이 연결 시험(사인파 소리)
 """
 import argparse
+import base64
+import hashlib
 import io
 import json
 import re
@@ -42,6 +46,8 @@ DEFAULT_ORIGINS = [
     "http://localhost:8765", "http://127.0.0.1:8765",  # 사이트를 내 PC 에서 띄워 시험할 때
 ]
 MAX_CHARS = 600
+MAX_REF_SEC = 30      # 내 목소리 기준 녹음 최대 길이
+REF_CACHE = 8         # 메모리에 둘 내 목소리 수
 GAP_SEC = 0.25  # 문장 사이 쉼
 
 
@@ -136,6 +142,7 @@ class Engine:
         self.design = None
         self.clone = None
         self.prompts = {}  # (voice_id, lang, ref 파일 수정 시각) → voice_clone_prompt
+        self.ref_prompts = {}  # 내 목소리: (녹음+대본 해시) → voice_clone_prompt (최근 REF_CACHE 개)
         self.device = "mock"
         if not mock:
             import torch
@@ -189,6 +196,18 @@ class Engine:
             self.prompts[key] = None if self.mock else self.clone.create_voice_clone_prompt(ref_audio=str(audio), ref_text=text)
         return self.prompts[key]
 
+    def prompt_from_ref(self, audio, sr, ref_text):
+        """사이트에서 보낸 기준 녹음으로 복제 프롬프트를 만듦(디스크에 쓰지 않음)"""
+        key = hashlib.sha1(audio.tobytes() + ref_text.encode("utf-8")).hexdigest()
+        if key in self.ref_prompts:
+            self.ref_prompts[key] = self.ref_prompts.pop(key)  # 최근 쓴 것으로
+            return self.ref_prompts[key]
+        prompt = None if self.mock else self.clone.create_voice_clone_prompt(ref_audio=(audio, sr), ref_text=ref_text)
+        self.ref_prompts[key] = prompt
+        while len(self.ref_prompts) > REF_CACHE:
+            self.ref_prompts.pop(next(iter(self.ref_prompts)))
+        return prompt
+
     def clone_one(self, text, lang, prompt, seed):
         if self.mock:
             return self._mock_wav(text, 220)
@@ -232,6 +251,28 @@ class SynthReq(BaseModel):
     lang: str = "ko"
     text: str = Field(..., max_length=MAX_CHARS)
     seed: int | None = 7
+
+
+class SynthRefReq(BaseModel):
+    audio: str = Field(..., max_length=4_000_000)  # base64 WAV
+    ref_text: str = Field(..., max_length=400)
+    lang: str = "ko"
+    text: str = Field(..., max_length=MAX_CHARS)
+    seed: int | None = 7
+
+
+def read_ref_audio(b64):
+    """base64 WAV → (모노 float32, 샘플레이트). 길이 확인"""
+    try:
+        audio, sr = sf.read(io.BytesIO(base64.b64decode(b64, validate=True)), dtype="float32", always_2d=False)
+    except Exception:
+        raise HTTPException(400, "기준 녹음을 읽지 못했습니다(WAV 만 받음)")
+    if audio.ndim > 1:
+        audio = audio.mean(axis=-1)
+    sec = len(audio) / sr
+    if sec < 1 or sec > MAX_REF_SEC:
+        raise HTTPException(400, f"기준 녹음은 1~{MAX_REF_SEC}초여야 합니다({sec:.1f}초)")
+    return np.ascontiguousarray(audio, dtype=np.float32), int(sr)
 
 
 class DesignReq(BaseModel):
@@ -281,7 +322,7 @@ def make_app(engine, store, origins):
 
     @app.get("/health")
     def health():
-        return {"ok": True, "name": "qwen3-tts-server", "version": 1, "device": engine.device, "mock": engine.mock,
+        return {"ok": True, "name": "qwen3-tts-server", "version": 2, "custom": True, "device": engine.device, "mock": engine.mock,
                 "loaded": engine.status(), "voices": len(store.index()["voices"]), "max_chars": MAX_CHARS}
 
     @app.get("/voices/index.json")
@@ -313,6 +354,25 @@ def make_app(engine, store, origins):
                 chunks.append(wav)
         data, dur = to_wav(chunks, sr)
         print(f"[synth] {req.voice}/{req.lang} {len(text)}자 → {dur:.1f}s ({time.time() - started:.1f}s 걸림)", flush=True)
+        return wav_response(data, dur, started)
+
+    @app.post("/synth_ref")
+    def synth_ref(req: SynthRefReq):  # 내 목소리(사이트에서 녹음한 것)로 읽기
+        check_lang(req.lang)
+        text, ref_text = req.text.strip(), req.ref_text.strip()
+        if not text or not ref_text:
+            raise HTTPException(400, "읽을 글과 녹음 대본이 모두 있어야 합니다")
+        audio, sr = read_ref_audio(req.audio)
+        started = time.time()
+        with engine.lock:
+            engine.ensure("clone")
+            prompt = engine.prompt_from_ref(audio, sr, ref_text)
+            chunks, out_sr = [], 24000
+            for part in split_text(text):
+                wav, out_sr = engine.clone_one(part, req.lang, prompt, req.seed)
+                chunks.append(wav)
+        data, dur = to_wav(chunks, out_sr)
+        print(f"[synth_ref] {req.lang} 녹음 {len(audio) / sr:.1f}s · {len(text)}자 → {dur:.1f}s ({time.time() - started:.1f}s 걸림)", flush=True)
         return wav_response(data, dur, started)
 
     @app.post("/design")

@@ -45,6 +45,8 @@
     <symbol id="i-spinner" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5" stroke-width="2.4"/></symbol>
     <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20 15 9M14 4v3M19 9h-3M17.5 5.5l-2 2M6 4l.6 1.4L8 6l-1.4.6L6 8l-.6-1.4L4 6l1.4-.6zM19 14l.6 1.4L21 16l-1.4.6L19 18l-.6-1.4L17 16l1.4-.6z"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.01"/></symbol>
     <symbol id="i-theme-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-theme-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
@@ -92,6 +94,7 @@
       <div class="q-card q-voices-card">
         <div class="q-card-head">
           <h2 data-i18n="q.voices">목소리</h2>
+          <button id="myAdd" type="button" class="q-add" data-i18n-title="q.my.addTitle"><svg class="ic"><use href="#i-mic"/></svg><span data-i18n="q.my.add">내 목소리</span></button>
           <span class="spacer"></span>
           <span class="seg-switch q-lang" role="group" data-i18n-aria="q.lang">
             <button type="button" data-lang="ko" data-i18n="q.lang.ko">한국어</button>
@@ -164,6 +167,46 @@
 
     <p class="q-foot" data-i18n-html="q.foot"></p>
   </main>
+
+  <!-- 내 목소리 녹음: 이 기기(IndexedDB)에만 저장 -->
+  <dialog id="myDlg" class="q-dlg" aria-labelledby="myTitle">
+    <div class="q-card-head">
+      <h2 id="myTitle" data-i18n="q.my.title">내 목소리 녹음</h2>
+      <span class="spacer"></span>
+      <button id="myClose" type="button" class="icon" data-i18n-title="q.my.cancel" data-i18n-aria="q.my.cancel"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <p class="hint" data-i18n="q.my.hint"></p>
+    <label class="q-field"><span><span data-i18n="q.my.script">소리 내어 읽을 문장</span> · <span id="myLangNote"></span></span>
+      <textarea id="myScript" class="q-text q-script" rows="3" maxlength="200" spellcheck="false"></textarea>
+    </label>
+    <div class="q-meta">
+      <button id="myNext" type="button" class="link" data-i18n="q.my.next">다른 문장</button>
+      <span class="spacer"></span>
+      <button id="myFile" type="button" class="link" data-i18n="q.my.file">소리 파일에서 가져오기</button>
+      <input id="myFileIn" type="file" accept="audio/*" hidden>
+    </div>
+    <p class="hint q-import"><span data-i18n="q.my.importHint">다른 기기에서 내보낸 목소리가 있나요?</span>
+      <button id="myImport" type="button" class="link" data-i18n="q.my.import">목소리 파일 가져오기</button>
+      <input id="myImportIn" type="file" accept=".json,application/json" hidden>
+    </p>
+    <div class="q-action q-rec">
+      <button id="myRec" class="q-play" type="button"><svg class="ic"><use href="#i-mic"/></svg></button>
+      <div class="q-action-body">
+        <strong id="myRecLabel" data-i18n="q.my.rec">녹음 시작</strong>
+        <span id="myRecNote" class="hint"></span>
+        <span class="q-meter" aria-hidden="true"><i id="myMeter"></i></span>
+      </div>
+    </div>
+    <audio id="myAudio" class="q-take" controls hidden></audio>
+    <label class="q-field"><span data-i18n="q.my.name">이름</span>
+      <input id="myName" type="text" maxlength="30" autocomplete="off">
+    </label>
+    <label class="q-consent"><input id="myConsent" type="checkbox"><span data-i18n="q.my.consent"></span></label>
+    <div class="q-dlg-btns">
+      <button id="myCancel" type="button" data-i18n="q.my.cancel">취소</button>
+      <button id="mySave" type="button" class="primary" data-i18n="q.my.save">저장</button>
+    </div>
+  </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="qwen.js"></script>
