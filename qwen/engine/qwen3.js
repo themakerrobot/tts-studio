@@ -21,6 +21,13 @@ export const MODELS = {
 };
 export const CACHE_NAME = 'tts-studio-qwen3';
 
+// 스레드 상한. 목소리 넣기(ttsSetVoice)는 워커의 주 스레드에서 동기로 돌며 자기 계산 스레드를 따로 띄우는데,
+// 미리 만들어 둔 스레드(8개)를 엔진 쪽과 나눠 쓰다 모자라면 새 스레드가 뜨지 못해 멈춤.
+// 시험: 6개는 멈춤, 5개·4개는 목소리를 바꿔 가며 여러 번 해도 됨 → 여유를 두고 4
+const MAX_THREADS = 4;
+// 워커가 이 시간 동안 아무 소식이 없으면 멈춘 것으로 봄(일하는 동안 5초마다 소식을 보냄)
+const WATCHDOG_MS = 60000;
+
 // 한 조각이 길면 소리도 길어져 코덱 메모리가 크게 늘고(23초 ≈ 1.9GB) 끝맺음을 놓치기 쉬움 → 짧게 나눔
 const MAX_PART = 48;
 function cutLong(p) {
@@ -79,11 +86,27 @@ export async function isCached(model = 'q4') {
   } catch (_) { return false; }
 }
 
-export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = 6, onProgress = () => {}, onLog = () => {} }) {
+export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = MAX_THREADS, onProgress = () => {}, onLog = () => {} }) {
   const worker = new Worker(new URL('worker.js', base));
   const jobs = new Map();
   let seq = 0;
+  let heard = Date.now();
+  const api = { dead: false };
+  const fail = (msg) => {
+    for (const j of jobs.values()) j.reject(new Error(msg));
+    jobs.clear();
+  };
+  // 멈춤 감시: 일을 맡겼는데 오래 소식이 없으면 워커를 끄고 실패로 알림(다음에 누르면 새로 시작)
+  const watchdog = setInterval(() => {
+    if (!jobs.size || Date.now() - heard < WATCHDOG_MS) return;
+    onLog(`watchdog: no response for ${WATCHDOG_MS / 1000}s → engine stopped`);
+    api.dead = true;
+    clearInterval(watchdog);
+    worker.terminate();
+    fail('engine not responding');
+  }, 5000);
   worker.onmessage = (e) => {
+    heard = Date.now();
     const m = e.data;
     if (m.type === 'progress') { onProgress(m); return; }
     if (m.type === 'log') { console.debug('[qwen3]', m.msg); onLog(m.msg); return; }
@@ -95,10 +118,11 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
   };
   worker.onerror = (e) => {
     onLog(`worker onerror: ${e.message || 'unknown'} ${e.filename || ''}:${e.lineno || ''}`);
-    for (const j of jobs.values()) j.reject(new Error(e.message || 'worker error'));
-    jobs.clear();
+    fail(e.message || 'worker error');
   };
   const call = (type, data = {}, transfer = []) => new Promise((resolve, reject) => {
+    if (api.dead) { reject(new Error('engine not responding')); return; }
+    heard = Date.now();
     const id = ++seq;
     jobs.set(id, { resolve, reject });
     worker.postMessage({ id, type, ...data }, transfer);
@@ -106,7 +130,7 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
 
   const threads = Math.max(2, Math.min(maxThreads, (navigator.hardwareConcurrency || 4) - 1));
   let loaded = null;
-  return {
+  return Object.assign(api, {
     threads,
     load() {
       loaded ||= call('load', {
@@ -140,6 +164,6 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
       chunks.forEach((c, i) => { if (i) o += gap; pcm.set(c, o); o += c.length; });
       return { pcm, sampleRate: SAMPLE_RATE };
     },
-    dispose() { worker.terminate(); },
-  };
+    dispose() { clearInterval(watchdog); worker.terminate(); api.dead = true; },
+  });
 }

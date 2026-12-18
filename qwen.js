@@ -369,7 +369,8 @@ el.qMake.onclick = async () => {
     dbg.log(`done ${secs.toFixed(2)}s audio, total ${elapsed()}s`, true);
   } catch (e) {
     dbg.log(`make failed: ${e?.name} ${e?.message || e}`, true);
-    if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
+    if (e?.message === 'engine not responding') toast(t('q.br.hung'), true);
+    else if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
   } finally {
     try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
     endMaking();
@@ -549,9 +550,10 @@ async function probeBrowserEngine() {
 let lastProg = { key: '', got: 0 };
 async function browserInstance(signal) {
   const be = browserEngine;
+  if (be.inst?.dead) { be.inst.dispose(); be.inst = null; } // 멈춰서 꺼진 엔진은 새로 만듦
   if (!be.inst) {
     be.inst = await be.mod.createQwen3({
-      base: be.base, model: be.model, maxThreads: MOBILE ? 4 : 6,
+      base: be.base, model: be.model,
       onLog: (msg) => dbg.log(msg),
       onProgress: (p) => {
         const mb = (n) => Math.round(n / 1e6);
