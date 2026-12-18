@@ -1,6 +1,7 @@
 // Qwen3-TTS 0.6B 브라우저 엔진 (화면 쪽). 실제 계산은 worker.js(CrispASR WASM)가 함.
 // qwen.js 와의 약속:
-//   createQwen3({ base, model, urls?, maxThreads?, onProgress, onLog? })  (urls: 시험용으로 모델 주소를 바꿀 때, maxThreads: 휴대폰은 4) → { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal }) }
+//   createQwen3({ base, model, urls?, maxThreads?, onProgress, onLog? })
+//   synthesize({ ..., refPack? }): refPack(보이스 팩 GGUF ArrayBuffer)이 있으면 refAudio 대신 그것을 씀  (urls: 시험용으로 모델 주소를 바꿀 때, maxThreads: 휴대폰은 4) → { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal }) }
 //   synthesize 는 { pcm: Float32Array, sampleRate } 를 돌려줌
 // 긴 글은 문장으로 나눠 하나씩 읽고 사이에 짧은 쉼을 넣음(멈추기는 문장 사이에서 됨)
 const SAMPLE_RATE = 24000;
@@ -141,11 +142,16 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
         .catch((e) => { loaded = null; throw e; });
       return loaded;
     },
-    async synthesize({ text, language, refAudio, refText, voiceKey, signal, onPart = () => {} }) {
+    async synthesize({ text, language, refAudio, refText, refPack = null, voiceKey, signal, onPart = () => {} }) {
       await this.load();
       const lang = LANG_ISO[language] || 'ko';
-      const wav = (await toWav24k(refAudio)).slice(0); // 워커로 넘기면 원본이 비므로 복사본을 넘김
-      await call('voice', { key: voiceKey || `${refText}:${wav.byteLength}`, wav, text: refText }, [wav]);
+      if (refPack) {
+        const pack = refPack.slice(0); // 워커로 넘기면 원본이 비므로 복사본을 넘김
+        await call('voice', { key: `pack:${voiceKey || pack.byteLength}`, pack }, [pack]);
+      } else {
+        const wav = (await toWav24k(refAudio)).slice(0);
+        await call('voice', { key: voiceKey || `${refText}:${wav.byteLength}`, wav, text: refText }, [wav]);
+      }
       const parts = splitText(text);
       onLog(`synthesize ${language} ${text.length} chars → ${parts.length} parts, threads ${threads}`);
       const chunks = [];

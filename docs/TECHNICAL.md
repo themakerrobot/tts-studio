@@ -102,7 +102,7 @@
   # 결과 libwhisper.js, libwhisper.wasm → qwen/engine/
   ```
 - 모델: Hugging Face `cstr/qwen3-tts-0.6b-base-GGUF` 의 `q4_k`(533MB, 기본) 또는 `q8_0`(986MB) + `cstr/qwen3-tts-tokenizer-12hz-GGUF`(358MB). Cache Storage `tts-studio-qwen3` 에 보관.
-- 목소리: 프리셋 `ref_{lang}.wav` 를 24kHz 모노로 바꿔 넣고 `ref_{lang}.txt` 를 함께 씀(목소리 복제).
+- 목소리: 프리셋마다 미리 계산한 보이스 팩 `voice_{lang}.gguf`(화자 임베딩 1024 + 기준 코드 T×16, 7~13KB)를 읽기만 함. 기준 녹음(WAV)을 그 자리에서 계산하는 길은 엔진 주 스레드에서 동기로 돌아 휴대폰·코어 많은 PC 에서 멈춤 → 팩이 없을 때만 씀. 팩 만들기: `tools/qwen3/make_voice_packs.py`(qwen-tts, CPU 로 몇 분).
 - 글은 48자 안팎으로 나눠 차례로 합성하고 0.25초 쉼으로 이음(긴 조각은 코덱 메모리가 넘침).
 - 스레드: `max(2, min(4, hardwareConcurrency - 1))`. 목소리 넣기(`ttsSetVoice`)가 워커 주 스레드에서 동기로 돌며 계산 스레드를 따로 띄우는데, 미리 만든 스레드 풀(8개)이 모자라면 멈춤(6개에서 재현, 4·5개는 정상). 워커가 60초 동안 소식이 없으면 끄고 오류로 알리며, 다음에 누르면 새로 시작.
 - 메모리(Chromium 렌더러 최대 RSS, q4): 최대 약 2.6GB, 합성 중 약 2.3GB. 모델 파일은 미리 잡은 버퍼 하나에 받고(기기 저장은 `tee` 로 동시에), 가상 파일이 그 버퍼를 복사 없이 쓰며(`canOwn`), 엔진이 읽은 뒤 바로 지움. 모델을 열고 지운 다음에 코덱을 받음. 나머지는 엔진 쪽(가중치, KV 캐시 4096 칸, 코덱 F16→F32 변환본)이라 엔진 소스를 고치지 않고는 더 줄지 않음.

@@ -182,7 +182,11 @@ python tools/qwen3/make_presets.py design            # 프리셋마다 한국어
 python tools/qwen3/make_presets.py finalize          # 고른 후보로 voices/ 만들기
 ```
 
-만들어진 `voices/` 를 `qwen/voices/` 에 넣으면 사이트 목록에 나타나고, 브라우저 엔진이 그 목소리로 읽습니다.
+만들어진 `voices/` 를 `qwen/voices/` 에 넣은 뒤 보이스 팩을 만들면 사이트 목록에 나타나고, 브라우저 엔진이 그 목소리로 읽습니다.
+
+```bash
+python tools/qwen3/make_voice_packs.py --voices qwen/voices   # 목소리마다 voice_ko.gguf · voice_en.gguf (CPU 로 몇 분)
+```
 
 ### GPU 서버 연결
 

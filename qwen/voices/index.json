@@ -19,11 +19,13 @@
    "refs": {
     "ko": {
      "audio": "kid_girl/ref_ko.wav",
-     "text": "안녕! 나는 오늘 로봇이랑 같이 과학 실험을 할 거야. 정말 신난다!"
+     "text": "안녕! 나는 오늘 로봇이랑 같이 과학 실험을 할 거야. 정말 신난다!",
+     "pack": "kid_girl/voice_ko.gguf"
     },
     "en": {
      "audio": "kid_girl/ref_en.wav",
-     "text": "Hi! Today I'm doing a science experiment with my robot. It's so exciting!"
+     "text": "Hi! Today I'm doing a science experiment with my robot. It's so exciting!",
+     "pack": "kid_girl/voice_en.gguf"
     }
    },
    "previews": {
@@ -45,11 +47,13 @@
    "refs": {
     "ko": {
      "audio": "kid_boy/ref_ko.wav",
-     "text": "우와, 이 로봇 진짜 말을 하네? 나도 한번 만들어 보고 싶어!"
+     "text": "우와, 이 로봇 진짜 말을 하네? 나도 한번 만들어 보고 싶어!",
+     "pack": "kid_boy/voice_ko.gguf"
     },
     "en": {
      "audio": "kid_boy/ref_en.wav",
-     "text": "Wow, this robot can really talk? I want to build one too!"
+     "text": "Wow, this robot can really talk? I want to build one too!",
+     "pack": "kid_boy/voice_en.gguf"
     }
    },
    "previews": {
@@ -71,11 +75,13 @@
    "refs": {
     "ko": {
      "audio": "teen_girl/ref_ko.wav",
-     "text": "오늘 동아리에서 만든 로봇을 소개할게요. 생각보다 훨씬 똑똑해요."
+     "text": "오늘 동아리에서 만든 로봇을 소개할게요. 생각보다 훨씬 똑똑해요.",
+     "pack": "teen_girl/voice_ko.gguf"
     },
     "en": {
      "audio": "teen_girl/ref_en.wav",
-     "text": "Let me show you the robot our club built. It's way smarter than you'd think."
+     "text": "Let me show you the robot our club built. It's way smarter than you'd think.",
+     "pack": "teen_girl/voice_en.gguf"
     }
    },
    "previews": {
@@ -97,11 +103,13 @@
    "refs": {
     "ko": {
      "audio": "teen_boy/ref_ko.wav",
-     "text": "이번 대회에 나가려고 친구들이랑 코딩을 계속 연습하고 있어요."
+     "text": "이번 대회에 나가려고 친구들이랑 코딩을 계속 연습하고 있어요.",
+     "pack": "teen_boy/voice_ko.gguf"
     },
     "en": {
      "audio": "teen_boy/ref_en.wav",
-     "text": "My friends and I keep practicing our coding for the competition."
+     "text": "My friends and I keep practicing our coding for the competition.",
+     "pack": "teen_boy/voice_en.gguf"
     }
    },
    "previews": {
@@ -123,11 +131,13 @@
    "refs": {
     "ko": {
      "audio": "teacher_f/ref_ko.wav",
-     "text": "자, 오늘은 소리가 어떻게 만들어지는지 함께 알아볼 거예요. 천천히 따라와 보세요."
+     "text": "자, 오늘은 소리가 어떻게 만들어지는지 함께 알아볼 거예요. 천천히 따라와 보세요.",
+     "pack": "teacher_f/voice_ko.gguf"
     },
     "en": {
      "audio": "teacher_f/ref_en.wav",
-     "text": "All right, today we'll find out how sound is made. Follow along slowly."
+     "text": "All right, today we'll find out how sound is made. Follow along slowly.",
+     "pack": "teacher_f/voice_en.gguf"
     }
    },
    "previews": {
@@ -149,11 +159,13 @@
    "refs": {
     "ko": {
      "audio": "teacher_m/ref_ko.wav",
-     "text": "좋아요, 잘했어요. 이번에는 센서 값을 화면에 직접 띄워 볼게요."
+     "text": "좋아요, 잘했어요. 이번에는 센서 값을 화면에 직접 띄워 볼게요.",
+     "pack": "teacher_m/voice_ko.gguf"
     },
     "en": {
      "audio": "teacher_m/ref_en.wav",
-     "text": "Good, well done. Now let's show the sensor values on the screen."
+     "text": "Good, well done. Now let's show the sensor values on the screen.",
+     "pack": "teacher_m/voice_en.gguf"
     }
    },
    "previews": {
@@ -175,11 +187,13 @@
    "refs": {
     "ko": {
      "audio": "news_f/ref_ko.wav",
-     "text": "오늘의 소식입니다. 전국 학교에서 인공지능 교육이 새롭게 시작됩니다."
+     "text": "오늘의 소식입니다. 전국 학교에서 인공지능 교육이 새롭게 시작됩니다.",
+     "pack": "news_f/voice_ko.gguf"
     },
     "en": {
      "audio": "news_f/ref_en.wav",
-     "text": "Here is today's news. Schools across the country are starting new AI classes."
+     "text": "Here is today's news. Schools across the country are starting new AI classes.",
+     "pack": "news_f/voice_en.gguf"
     }
    },
    "previews": {
@@ -201,11 +215,13 @@
    "refs": {
     "ko": {
      "audio": "news_m/ref_ko.wav",
-     "text": "다음 소식입니다. 교육용 로봇을 활용한 수업이 점점 늘고 있습니다."
+     "text": "다음 소식입니다. 교육용 로봇을 활용한 수업이 점점 늘고 있습니다.",
+     "pack": "news_m/voice_ko.gguf"
     },
     "en": {
      "audio": "news_m/ref_en.wav",
-     "text": "In other news, more and more classes are using educational robots."
+     "text": "In other news, more and more classes are using educational robots.",
+     "pack": "news_m/voice_en.gguf"
     }
    },
    "previews": {
@@ -227,11 +243,13 @@
    "refs": {
     "ko": {
      "audio": "narrator_m/ref_ko.wav",
-     "text": "아주 먼 옛날, 사람들은 별을 보며 길을 찾았습니다. 오늘 우리는 그 이야기를 따라가 봅니다."
+     "text": "아주 먼 옛날, 사람들은 별을 보며 길을 찾았습니다. 오늘 우리는 그 이야기를 따라가 봅니다.",
+     "pack": "narrator_m/voice_ko.gguf"
     },
     "en": {
      "audio": "narrator_m/ref_en.wav",
-     "text": "Long ago, people found their way by the stars. Today, we follow that story."
+     "text": "Long ago, people found their way by the stars. Today, we follow that story.",
+     "pack": "narrator_m/voice_en.gguf"
     }
    },
    "previews": {
@@ -253,11 +271,13 @@
    "refs": {
     "ko": {
      "audio": "narrator_f/ref_ko.wav",
-     "text": "깊은 숲속 작은 마을에, 노래를 좋아하는 로봇 하나가 살고 있었어요."
+     "text": "깊은 숲속 작은 마을에, 노래를 좋아하는 로봇 하나가 살고 있었어요.",
+     "pack": "narrator_f/voice_ko.gguf"
     },
     "en": {
      "audio": "narrator_f/ref_en.wav",
-     "text": "In a small village deep in the forest, there lived a robot who loved to sing."
+     "text": "In a small village deep in the forest, there lived a robot who loved to sing.",
+     "pack": "narrator_f/voice_en.gguf"
     }
    },
    "previews": {
@@ -279,11 +299,13 @@
    "refs": {
     "ko": {
      "audio": "mc_f/ref_ko.wav",
-     "text": "여러분, 반갑습니다! 지금부터 신나는 로봇 경연 대회를 시작하겠습니다!"
+     "text": "여러분, 반갑습니다! 지금부터 신나는 로봇 경연 대회를 시작하겠습니다!",
+     "pack": "mc_f/voice_ko.gguf"
     },
     "en": {
      "audio": "mc_f/ref_en.wav",
-     "text": "Hello, everyone! Let's get the robot contest started!"
+     "text": "Hello, everyone! Let's get the robot contest started!",
+     "pack": "mc_f/voice_en.gguf"
     }
    },
    "previews": {
@@ -305,11 +327,13 @@
    "refs": {
     "ko": {
      "audio": "mc_m/ref_ko.wav",
-     "text": "자, 준비됐나요? 첫 번째 팀의 로봇이 지금 출발합니다!"
+     "text": "자, 준비됐나요? 첫 번째 팀의 로봇이 지금 출발합니다!",
+     "pack": "mc_m/voice_ko.gguf"
     },
     "en": {
      "audio": "mc_m/ref_en.wav",
-     "text": "Are you ready? The first team's robot is starting now!"
+     "text": "Are you ready? The first team's robot is starting now!",
+     "pack": "mc_m/voice_en.gguf"
     }
    },
    "previews": {
@@ -331,11 +355,13 @@
    "refs": {
     "ko": {
      "audio": "grandma/ref_ko.wav",
-     "text": "옛날 옛적에, 호랑이 담배 피우던 시절에 말이다. 할머니가 재미있는 이야기 하나 해 줄게."
+     "text": "옛날 옛적에, 호랑이 담배 피우던 시절에 말이다. 할머니가 재미있는 이야기 하나 해 줄게.",
+     "pack": "grandma/voice_ko.gguf"
     },
     "en": {
      "audio": "grandma/ref_en.wav",
-     "text": "Once upon a time, long, long ago. Let grandma tell you a fun story."
+     "text": "Once upon a time, long, long ago. Let grandma tell you a fun story.",
+     "pack": "grandma/voice_en.gguf"
     }
    },
    "previews": {
@@ -357,11 +383,13 @@
    "refs": {
     "ko": {
      "audio": "grandpa/ref_ko.wav",
-     "text": "허허, 그래 그래. 천천히 하나씩 해 보면 다 할 수 있는 거란다."
+     "text": "허허, 그래 그래. 천천히 하나씩 해 보면 다 할 수 있는 거란다.",
+     "pack": "grandpa/voice_ko.gguf"
     },
     "en": {
      "audio": "grandpa/ref_en.wav",
-     "text": "Well, well. If you take it one step at a time, you can do anything."
+     "text": "Well, well. If you take it one step at a time, you can do anything.",
+     "pack": "grandpa/voice_en.gguf"
     }
    },
    "previews": {
@@ -383,11 +411,13 @@
    "refs": {
     "ko": {
      "audio": "robot_friend/ref_ko.wav",
-     "text": "안녕하세요! 저는 여러분의 학습 도우미 로봇이에요. 무엇이든 물어보세요."
+     "text": "안녕하세요! 저는 여러분의 학습 도우미 로봇이에요. 무엇이든 물어보세요.",
+     "pack": "robot_friend/voice_ko.gguf"
     },
     "en": {
      "audio": "robot_friend/ref_en.wav",
-     "text": "Hello! I'm your learning helper robot. Ask me anything."
+     "text": "Hello! I'm your learning helper robot. Ask me anything.",
+     "pack": "robot_friend/voice_en.gguf"
     }
    },
    "previews": {
@@ -409,11 +439,13 @@
    "refs": {
     "ko": {
      "audio": "calm_guide/ref_ko.wav",
-     "text": "안내해 드리겠습니다. 전원 버튼을 길게 누른 뒤, 초록 불이 켜질 때까지 기다려 주세요."
+     "text": "안내해 드리겠습니다. 전원 버튼을 길게 누른 뒤, 초록 불이 켜질 때까지 기다려 주세요.",
+     "pack": "calm_guide/voice_ko.gguf"
     },
     "en": {
      "audio": "calm_guide/ref_en.wav",
-     "text": "Here's how. Press and hold the power button, then wait for the green light."
+     "text": "Here's how. Press and hold the power button, then wait for the green light.",
+     "pack": "calm_guide/voice_en.gguf"
     }
    },
    "previews": {

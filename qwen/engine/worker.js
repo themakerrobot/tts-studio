@@ -3,7 +3,8 @@
 //   1) pthread 워커(self.name === 'em-pthread')는 importScripts(loader) 만 함
 //   2) 모듈은 최상위에서 만들고, onmessage 안에서 처음 만들지 않음
 // 받는 메시지: { id, type: 'load', urls: { model, codec }, sizes: { model, codec }, threads }
-//             { id, type: 'voice', key, wav: ArrayBuffer, text }
+//             { id, type: 'voice', key, pack: ArrayBuffer }        (보이스 팩 GGUF: 미리 계산한 목소리. 계산 없이 읽기만 함)
+//             { id, type: 'voice', key, wav: ArrayBuffer, text }   (기준 녹음: 그 자리에서 계산. 기기에 따라 멈출 수 있음)
 //             { id, type: 'synth', text, lang }
 // 보내는 메시지: { id, ok, ... } | { id, error } | { type: 'progress', label, got, total, cached } | { type: 'log', msg }
 //             { type: 'beat', busy, sec }  (일하는 동안 5초마다. 디버그 기록에서 멈춤과 느림을 가름)
@@ -129,15 +130,18 @@ function main() {
     return {};
   }
 
-  async function voice({ key, wav, text }) {
+  async function voice({ key, pack, wav, text }) {
     if (!opened) throw new Error('engine not loaded');
     if (voiceKey === key) return {};
     setBusy('voice');
-    put('/voices/ref.wav', new Uint8Array(wav));
+    // 보이스 팩이 있으면 그것을 씀: 목소리 계산(엔진 주 스레드에서 동기로 돌아 멈출 수 있음)을 건너뜀
+    const path = pack ? '/voices/voice.gguf' : '/voices/ref.wav';
+    const bytes = new Uint8Array(pack || wav);
+    put(path, bytes);
     const t = Date.now();
-    const rc = M.ttsSetVoice('/voices/ref.wav', text);
-    log(`voice rc=${rc} ${Date.now() - t}ms (${wav.byteLength} bytes)`);
-    drop('/voices/ref.wav');
+    const rc = M.ttsSetVoice(path, pack ? '' : text);
+    log(`voice ${pack ? 'pack' : 'wav'} rc=${rc} ${Date.now() - t}ms (${bytes.byteLength} bytes)`);
+    drop(path);
     setBusy(null);
     if (rc !== 0) throw new Error(`ttsSetVoice failed (${rc})`);
     voiceKey = key;

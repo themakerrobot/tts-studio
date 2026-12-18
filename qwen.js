@@ -357,9 +357,12 @@ el.qMake.onclick = async () => {
       store.set(CRASH_KEY, Date.now());
       const inst = await browserInstance(signal);
       making.step = t('q.br.prep');
-      const refAudio = await (await fetch(voicesBase + ref.audio)).arrayBuffer();
+      // 보이스 팩(미리 계산한 목소리)이 있으면 그것을, 없으면 기준 녹음을 받음
+      const refPack = ref.pack ? await (await fetch(voicesBase + ref.pack)).arrayBuffer() : null;
+      const refAudio = refPack ? null : await (await fetch(voicesBase + ref.audio)).arrayBuffer();
+      dbg.log(`voice source ${refPack ? `pack ${ref.pack} ${refPack.byteLength}B` : `wav ${ref.audio}`}`);
       const { pcm, sampleRate } = await inst.synthesize({
-        text, language: LANG_NAME[lang], refAudio, refText: ref.text, voiceKey: `${voicesBase}${v.id}:${lang}`, signal,
+        text, language: LANG_NAME[lang], refAudio, refText: ref.text, refPack, voiceKey: `${voicesBase}${v.id}:${lang}`, signal,
         onPart: (i, n) => { making.step = t('q.br.part', { i, n }); renderCompose(); },
       });
       blob = encodeWav(pcm, sampleRate); secs = pcm.length / sampleRate;
