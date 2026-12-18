@@ -1,0 +1,45 @@
+diff --git a/src/crispasr_c_api.cpp b/src/crispasr_c_api.cpp
+index 38edaa8..a1a379c 100644
+--- a/src/crispasr_c_api.cpp
++++ b/src/crispasr_c_api.cpp
+@@ -15145,6 +15145,10 @@ static void session_apply_max_new_tokens(crispasr_session* s, int n) {
+     if (!s)
+         return;
+     s->max_new_tokens = n > 0 ? n : 0;
++#ifdef CA_HAVE_QWEN3_TTS
++    if (s->qwen3_tts_ctx)
++        qwen3_tts_set_max_codec_steps((qwen3_tts_context*)s->qwen3_tts_ctx, s->max_new_tokens);
++#endif
+ #ifdef CA_HAVE_BT2_TTS
+     if (s->bt2_ctx)
+         breeze_tts_2_set_max_new_tokens(s->bt2_ctx, s->max_new_tokens);
+diff --git a/src/qwen3_tts.cpp b/src/qwen3_tts.cpp
+index 81b6fa5..b2bdfe5 100644
+--- a/src/qwen3_tts.cpp
++++ b/src/qwen3_tts.cpp
+@@ -6012,6 +6012,12 @@ extern "C" void qwen3_tts_set_seed(struct qwen3_tts_context* ctx, uint64_t seed)
+     ctx->params.seed = seed;
+ }
+ 
++extern "C" void qwen3_tts_set_max_codec_steps(struct qwen3_tts_context* ctx, int n) {
++    if (!ctx)
++        return;
++    ctx->params.max_codec_steps = n > 0 ? n : 0;
++}
++
+ // Per-request capture metadata is inert unless the operator enables the
+ // absolute-path CRISPASR_QWEN3_TTS_CAPTURE_DIR environment variable.
+ extern "C" void qwen3_tts_set_capture_metadata(struct qwen3_tts_context* ctx, const char* request_id,
+diff --git a/src/qwen3_tts.h b/src/qwen3_tts.h
+index 89d2026..d3e50fc 100644
+--- a/src/qwen3_tts.h
++++ b/src/qwen3_tts.h
+@@ -323,6 +323,8 @@ void qwen3_tts_set_n_threads(struct qwen3_tts_context* ctx, int n_threads);
+ // non-zero value to override).
+ void qwen3_tts_set_temperature(struct qwen3_tts_context* ctx, float temperature);
+ void qwen3_tts_set_seed(struct qwen3_tts_context* ctx, uint64_t seed);
++// Upper bound on AR decode frames for the next synthesis calls (0 = built-in default).
++void qwen3_tts_set_max_codec_steps(struct qwen3_tts_context* ctx, int n);
+ // Attach per-request metadata for opt-in local codec capture. This does not affect synthesis.
+ void qwen3_tts_set_capture_metadata(struct qwen3_tts_context* ctx, const char* request_id, const char* source_text,
+                                     const char* voice, const char* instruction, float speed, int suppress_capture);

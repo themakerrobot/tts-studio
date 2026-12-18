@@ -5,9 +5,10 @@
 // 받는 메시지: { id, type: 'load', urls: { model, codec }, sizes: { model, codec }, threads }
 //             { id, type: 'voice', key, pack: ArrayBuffer }        (보이스 팩 GGUF: 미리 계산한 목소리. 계산 없이 읽기만 함)
 //             { id, type: 'voice', key, wav: ArrayBuffer, text }   (기준 녹음: 그 자리에서 계산. 기기에 따라 멈출 수 있음)
-//             { id, type: 'synth', text, lang }
+//             { id, type: 'synth', text, lang, seed?, maxFrames? }   (seed: 샘플링 시드, maxFrames: 이 조각의 프레임 상한)
 // 보내는 메시지: { id, ok, ... } | { id, error } | { type: 'progress', label, got, total, cached } | { type: 'log', msg }
 //             { type: 'beat', busy, sec }  (일하는 동안 5초마다. 디버그 기록에서 멈춤과 느림을 가름)
+//             { type: 'fatal', msg }       (엔진이 Aborted 로 죽음. 이 워커는 더 못 씀 → 화면 쪽이 새로 띄움)
 //
 // 메모리: 모델 파일은 한 번에 하나만, 사본 없이 다룸(휴대폰에서도 돌도록)
 //   - 받기: 미리 잡은 버퍼 하나에 바로 채움. 기기 보관(Cache Storage)은 같은 흐름을 나눠(tee) 동시에 저장
@@ -34,7 +35,12 @@ function main() {
   let opened = false;
   let voiceKey = null;
   const post = (m, t) => self.postMessage(m, t || []);
-  const log = (msg) => post({ type: 'log', msg });
+  let fatal = false;
+  const log = (msg) => {
+    post({ type: 'log', msg });
+    // 엔진이 죽으면(메모리 부족으로 스레드를 못 띄움 등) 'Aborted(' 로 시작하는 줄을 남김 → 바로 알림
+    if (!fatal && typeof msg === 'string' && msg.startsWith('Aborted(')) { fatal = true; post({ type: 'fatal', msg }); }
+  };
   self.addEventListener('error', (e) => log(`worker error: ${e.message}`));
   self.addEventListener('unhandledrejection', (e) => log(`worker unhandled: ${e.reason?.message || e.reason}`));
   const tStart = Date.now();
@@ -148,9 +154,12 @@ function main() {
     return {};
   }
 
-  async function synth({ text, lang }) {
+  async function synth({ text, lang, seed = 0, maxFrames = 0 }) {
     if (!opened) throw new Error('engine not loaded');
     if (M.sessionSetTargetLanguage) M.sessionSetTargetLanguage(lang);
+    if (seed && M.sessionSetTtsSeed) M.sessionSetTtsSeed(seed);
+    // 프레임 상한(0 = 엔진 기본). 폭주해도 짧게 끊겨 코덱 복원 메모리가 넘치지 않음
+    if (M.sessionSetMaxNewTokens) M.sessionSetMaxNewTokens(maxFrames);
     const t0 = Date.now();
     setBusy(`synth ${text.length} chars`);
     const pcm = await new Promise((resolve) => M.ttsSynthesizeAsync(text, resolve));

@@ -373,6 +373,7 @@ el.qMake.onclick = async () => {
   } catch (e) {
     dbg.log(`make failed: ${e?.name} ${e?.message || e}`, true);
     if (e?.message === 'engine not responding') toast(t('q.br.hung'), true);
+    else if (e?.message === 'engine crashed') toast(t('q.br.crash'), true);
     else if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
   } finally {
     try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
@@ -553,7 +554,7 @@ async function probeBrowserEngine() {
 let lastProg = { key: '', got: 0 };
 async function browserInstance(signal) {
   const be = browserEngine;
-  if (be.inst?.dead) { be.inst.dispose(); be.inst = null; } // 멈춰서 꺼진 엔진은 새로 만듦
+  if (be.inst?.dead) { be.inst.dispose(); be.inst = null; } // 버린 엔진은 새로 만듦(멈춘 워커는 엔진 안에서 다시 띄움)
   if (!be.inst) {
     be.inst = await be.mod.createQwen3({
       base: be.base, model: be.model,

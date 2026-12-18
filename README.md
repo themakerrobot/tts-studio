@@ -185,7 +185,10 @@ python tools/qwen3/make_presets.py finalize          # 고른 후보로 voices/ 
 만들어진 `voices/` 를 `qwen/voices/` 에 넣은 뒤 보이스 팩을 만들면 사이트 목록에 나타나고, 브라우저 엔진이 그 목소리로 읽습니다.
 
 ```bash
-python tools/qwen3/make_voice_packs.py --voices qwen/voices   # 목소리마다 voice_ko.gguf · voice_en.gguf (CPU 로 몇 분)
+# bake_voice.cpp 머리말대로 CrispASR 를 빌드해 bake_voice 를 만든 뒤(브라우저 엔진과 같은 C++ 계산)
+python tools/qwen3/make_voice_packs.py --bake ./bake_voice \
+  --model qwen3-tts-12hz-0.6b-base-q4_k.gguf --codec qwen3-tts-tokenizer-12hz.gguf \
+  --voices qwen/voices                                # 목소리마다 voice_ko.gguf · voice_en.gguf (CPU 로 30초 안팎)
 ```
 
 ### GPU 서버 연결

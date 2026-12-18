@@ -1,12 +1,23 @@
 // Qwen3-TTS 0.6B 브라우저 엔진 (화면 쪽). 실제 계산은 worker.js(CrispASR WASM)가 함.
 // qwen.js 와의 약속:
-//   createQwen3({ base, model, urls?, maxThreads?, onProgress, onLog? })
-//   synthesize({ ..., refPack? }): refPack(보이스 팩 GGUF ArrayBuffer)이 있으면 refAudio 대신 그것을 씀  (urls: 시험용으로 모델 주소를 바꿀 때, maxThreads: 휴대폰은 4) → { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal }) }
-//   synthesize 는 { pcm: Float32Array, sampleRate } 를 돌려줌
+//   createQwen3({ base, model, urls?, maxThreads?, onProgress, onLog? }) → { load(), synthesize(...), dispose(), dead }
+//   synthesize({ text, language, refAudio, refText, refPack?, voiceKey, signal, onPart }) → { pcm: Float32Array, sampleRate }
+//     refPack(보이스 팩 GGUF ArrayBuffer)이 있으면 refAudio 대신 그것을 씀
+//     urls: 시험용으로 모델 주소를 바꿀 때
 // 긴 글은 문장으로 나눠 하나씩 읽고 사이에 짧은 쉼을 넣음(멈추기는 문장 사이에서 됨)
+//
+// 끝맺음 실패(폭주) 대책
+//   모델은 확률적으로 말을 끝내지 못하고 계속 이어 갈 때가 있음(같은 문장·목소리·시드면 늘 같은 결과).
+//   그대로 두면 엔진 기본 상한(240프레임 ≈ 19초)까지 가고, 그 긴 소리를 복원하다 메모리가 넘쳐 엔진이 죽음.
+//   1) 조각마다 글자 수에 맞춘 프레임 상한을 줌(정상은 글자당 1.3~3프레임) → 폭주해도 짧게 끊김
+//   2) 상한에 닿으면 시드를 바꿔 그 조각만 다시 만듦
+//   3) 그래도 엔진(워커)이 죽거나 멈추면 새로 띄우고(모델은 기기에 저장돼 있어 다시 읽기만) 다른 시드로 다시 함
 const SAMPLE_RATE = 24000;
+const FRAME = 1920; // 12.5Hz 코덱 한 프레임 = 24000 / 12.5 샘플
 const GAP_SEC = 0.25;
 const LANG_ISO = { Korean: 'ko', English: 'en', ko: 'ko', en: 'en' };
+const SEEDS = [42, 4242, 777]; // 첫 시도는 엔진 기본값(42)과 같음
+const MAX_RESTARTS = 2; // 한 번 만들기에서 엔진을 다시 띄우는 최대 횟수
 
 export const MODELS = {
   // 모델 파일은 Hugging Face(cstr, Apache-2.0)에서 직접 받음(CORS 허용). 받은 뒤에는 기기에 보관
@@ -22,15 +33,15 @@ export const MODELS = {
 };
 export const CACHE_NAME = 'tts-studio-qwen3';
 
-// 스레드 상한. 목소리 넣기(ttsSetVoice)는 워커의 주 스레드에서 동기로 돌며 자기 계산 스레드를 따로 띄우는데,
+// 스레드 상한. 기준 녹음(WAV)으로 목소리를 넣을 때(ttsSetVoice) 워커의 주 스레드에서 동기로 돌며 자기 계산 스레드를 따로 띄우는데,
 // 미리 만들어 둔 스레드(8개)를 엔진 쪽과 나눠 쓰다 모자라면 새 스레드가 뜨지 못해 멈춤.
 // 시험: 6개는 멈춤, 5개·4개는 목소리를 바꿔 가며 여러 번 해도 됨 → 여유를 두고 4
 const MAX_THREADS = 4;
 // 워커가 이 시간 동안 아무 소식이 없으면 멈춘 것으로 봄(일하는 동안 5초마다 소식을 보냄)
 const WATCHDOG_MS = 60000;
 
-// 한 조각이 길면 소리도 길어져 코덱 메모리가 크게 늘고(23초 ≈ 1.9GB) 끝맺음을 놓치기 쉬움 → 짧게 나눔
-const MAX_PART = 48;
+// 한 조각이 길면 소리도 길어져 코덱 메모리가 크게 늘고 끝맺음을 놓치기 쉬움 → 짧게 나눔
+const MAX_PART = 40;
 function cutLong(p) {
   if (p.length <= MAX_PART) return [p];
   const out = [];
@@ -52,10 +63,16 @@ export function splitText(text) {
   const parts = text.split(/(?<=[.!?。！？…])\s+|\n+/).map((s) => s.trim()).filter(Boolean).flatMap(cutLong);
   const out = [];
   for (const p of parts) {
-    if (out.length && out[out.length - 1].length + p.length < 40) out[out.length - 1] += ` ${p}`;
+    if (out.length && out[out.length - 1].length + p.length < 36) out[out.length - 1] += ` ${p}`;
     else out.push(p);
   }
   return out.length ? out : [text.trim()];
+}
+
+// 조각의 프레임 상한. 정상 발화는 글자당 1.3~3프레임(아이·노인 목소리가 느린 쪽) → 4배 + 여유 30프레임(2.4초)
+// 200프레임(16초)을 넘기지 않음: 복원 메모리가 그 이상이면 휴대폰에서 위험
+export function frameCap(text) {
+  return Math.min(200, [...text].length * 4 + 30);
 }
 
 // 기준 녹음을 엔진이 받는 형식(24kHz 모노 16bit WAV)으로 바꿈. 이미 그 형식이면 그대로 둠
@@ -87,81 +104,130 @@ export async function isCached(model = 'q4') {
   } catch (_) { return false; }
 }
 
-export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = MAX_THREADS, onProgress = () => {}, onLog = () => {} }) {
-  const worker = new Worker(new URL('worker.js', base));
-  const jobs = new Map();
-  let seq = 0;
-  let heard = Date.now();
-  const api = { dead: false };
-  const fail = (msg) => {
-    for (const j of jobs.values()) j.reject(new Error(msg));
-    jobs.clear();
-  };
-  // 멈춤 감시: 일을 맡겼는데 오래 소식이 없으면 워커를 끄고 실패로 알림(다음에 누르면 새로 시작)
-  const watchdog = setInterval(() => {
-    if (!jobs.size || Date.now() - heard < WATCHDOG_MS) return;
-    onLog(`watchdog: no response for ${WATCHDOG_MS / 1000}s → engine stopped`);
-    api.dead = true;
-    clearInterval(watchdog);
-    worker.terminate();
-    fail('engine not responding');
-  }, 5000);
-  worker.onmessage = (e) => {
-    heard = Date.now();
-    const m = e.data;
-    if (m.type === 'progress') { onProgress(m); return; }
-    if (m.type === 'log') { console.debug('[qwen3]', m.msg); onLog(m.msg); return; }
-    if (m.type === 'beat') { onLog(`… ${m.busy} ${m.sec}s`); return; }
-    const job = jobs.get(m.id);
-    if (!job) return;
-    jobs.delete(m.id);
-    if (m.error) job.reject(new Error(m.error)); else job.resolve(m);
-  };
-  worker.onerror = (e) => {
-    onLog(`worker onerror: ${e.message || 'unknown'} ${e.filename || ''}:${e.lineno || ''}`);
-    fail(e.message || 'worker error');
-  };
-  const call = (type, data = {}, transfer = []) => new Promise((resolve, reject) => {
-    if (api.dead) { reject(new Error('engine not responding')); return; }
-    heard = Date.now();
-    const id = ++seq;
-    jobs.set(id, { resolve, reject });
-    worker.postMessage({ id, type, ...data }, transfer);
-  });
+// 엔진이 죽거나 멈춘 경우의 오류(다시 띄우면 이어서 할 수 있음)
+function engineError(msg) {
+  const e = new Error(msg);
+  e.engine = true;
+  return e;
+}
 
+export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = MAX_THREADS, onProgress = () => {}, onLog = () => {} }) {
   const threads = Math.max(2, Math.min(maxThreads, (navigator.hardwareConcurrency || 4) - 1));
-  let loaded = null;
+  const api = { dead: false, threads };
+  let cur = null; // 지금 쓰는 워커
+  let spawned = 0;
+
+  // 워커 하나를 띄움. 죽거나 멈추면 그 워커에 걸린 일을 모두 실패로 돌리고 버림(다음 요청 때 새로 띄움)
+  function startWorker() {
+    const worker = new Worker(new URL('worker.js', base));
+    const st = { worker, jobs: new Map(), seq: 0, heard: Date.now(), dead: false, loaded: null, n: ++spawned };
+    const kill = (msg) => {
+      if (st.dead) return;
+      st.dead = true;
+      clearInterval(st.watchdog);
+      worker.terminate();
+      for (const j of st.jobs.values()) j.reject(engineError(msg));
+      st.jobs.clear();
+    };
+    st.kill = kill;
+    // 멈춤 감시: 일을 맡겼는데 오래 소식이 없으면 워커를 끔
+    st.watchdog = setInterval(() => {
+      if (!st.jobs.size || Date.now() - st.heard < WATCHDOG_MS) return;
+      onLog(`watchdog: no response for ${WATCHDOG_MS / 1000}s → engine stopped`);
+      kill('engine not responding');
+    }, 5000);
+    worker.onmessage = (e) => {
+      st.heard = Date.now();
+      const m = e.data;
+      if (m.type === 'progress') { onProgress(m); return; }
+      if (m.type === 'log') { console.debug('[qwen3]', m.msg); onLog(m.msg); return; }
+      if (m.type === 'beat') { onLog(`… ${m.busy} ${m.sec}s`); return; }
+      if (m.type === 'fatal') { onLog(`engine crashed: ${m.msg}`); kill('engine crashed'); return; }
+      const job = st.jobs.get(m.id);
+      if (!job) return;
+      st.jobs.delete(m.id);
+      if (m.error) job.reject(new Error(m.error)); else job.resolve(m);
+    };
+    worker.onerror = (e) => {
+      onLog(`worker onerror: ${e.message || 'unknown'} ${e.filename || ''}:${e.lineno || ''}`);
+      kill('engine crashed');
+    };
+    st.call = (type, data = {}, transfer = []) => new Promise((resolve, reject) => {
+      if (st.dead) { reject(engineError('engine crashed')); return; }
+      st.heard = Date.now();
+      const id = ++st.seq;
+      st.jobs.set(id, { resolve, reject });
+      worker.postMessage({ id, type, ...data }, transfer);
+    });
+    if (st.n > 1) onLog(`engine restart #${st.n - 1}`);
+    return st;
+  }
+
+  function worker() {
+    if (!cur || cur.dead) cur = startWorker();
+    return cur;
+  }
+
+  function loadOn(st) {
+    st.loaded ||= st.call('load', {
+      urls: urls || { model: MODELS[model].model, codec: MODELS.codec.url },
+      sizes: { model: MODELS[model].bytes, codec: MODELS.codec.bytes },
+      threads,
+    }).catch((e) => { st.loaded = null; throw e; });
+    return st.loaded;
+  }
+
   return Object.assign(api, {
-    threads,
     load() {
-      loaded ||= call('load', {
-        urls: urls || { model: MODELS[model].model, codec: MODELS.codec.url },
-        sizes: { model: MODELS[model].bytes, codec: MODELS.codec.bytes },
-        threads,
-      })
-        .catch((e) => { loaded = null; throw e; });
-      return loaded;
+      if (api.dead) return Promise.reject(engineError('engine crashed'));
+      return loadOn(worker());
     },
     async synthesize({ text, language, refAudio, refText, refPack = null, voiceKey, signal, onPart = () => {} }) {
-      await this.load();
       const lang = LANG_ISO[language] || 'ko';
-      if (refPack) {
-        const pack = refPack.slice(0); // 워커로 넘기면 원본이 비므로 복사본을 넘김
-        await call('voice', { key: `pack:${voiceKey || pack.byteLength}`, pack }, [pack]);
-      } else {
-        const wav = (await toWav24k(refAudio)).slice(0);
-        await call('voice', { key: voiceKey || `${refText}:${wav.byteLength}`, wav, text: refText }, [wav]);
-      }
+      // 목소리 자료는 한 번만 준비(워커로 넘길 때마다 복사본을 넘김: 넘기면 원본이 비므로)
+      const wav = refPack ? null : await toWav24k(refAudio);
+      const key = refPack ? `pack:${voiceKey || refPack.byteLength}` : (voiceKey || `${refText}:${wav.byteLength}`);
+      // 지금 워커에 모델과 목소리가 올라가 있게 함(이미 있으면 바로 끝남)
+      const ready = async () => {
+        const st = worker();
+        await loadOn(st);
+        if (refPack) {
+          const pack = refPack.slice(0);
+          await st.call('voice', { key, pack }, [pack]);
+        } else {
+          const w = wav.slice(0);
+          await st.call('voice', { key, wav: w, text: refText }, [w]);
+        }
+        return st;
+      };
+
       const parts = splitText(text);
       onLog(`synthesize ${language} ${text.length} chars → ${parts.length} parts, threads ${threads}`);
       const chunks = [];
+      let restarts = 0;
       for (let i = 0; i < parts.length; i++) {
-        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-        onPart(i + 1, parts.length);
-        const r = await call('synth', { text: parts[i], lang });
-        const sec = r.pcm.length / SAMPLE_RATE;
-        onLog(`part ${i + 1}/${parts.length} "${parts[i].slice(0, 24)}" → ${sec.toFixed(2)}s audio in ${(r.ms / 1000).toFixed(1)}s (x${(r.ms / 1000 / sec).toFixed(1)})`);
-        chunks.push(r.pcm);
+        const cap = frameCap(parts[i]);
+        let best = null;
+        for (let a = 0; a < SEEDS.length && !best?.ok; a++) {
+          if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+          onPart(i + 1, parts.length);
+          try {
+            const st = await ready();
+            const r = await st.call('synth', { text: parts[i], lang, seed: SEEDS[a], maxFrames: cap });
+            const sec = r.pcm.length / SAMPLE_RATE;
+            const frames = Math.round(r.pcm.length / FRAME);
+            r.ok = frames < cap - 1;
+            onLog(`part ${i + 1}/${parts.length} "${parts[i].slice(0, 24)}" seed ${SEEDS[a]} → ${sec.toFixed(2)}s audio (${frames}/${cap} frames) in ${(r.ms / 1000).toFixed(1)}s (x${(r.ms / 1000 / sec).toFixed(1)})${r.ok ? '' : ' RUNAWAY'}`);
+            if (!best || r.ok) best = r;
+          } catch (e) {
+            if (!e?.engine || restarts >= MAX_RESTARTS) throw e;
+            restarts++;
+            onLog(`part ${i + 1} failed (${e.message}) → restarting engine, retry with another seed`);
+          }
+        }
+        if (!best) throw engineError('engine crashed');
+        if (!best.ok) onLog(`part ${i + 1}: every seed hit the frame cap, keeping the cut-off audio`);
+        chunks.push(best.pcm);
       }
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
       const gap = Math.round(SAMPLE_RATE * GAP_SEC);
@@ -170,6 +236,10 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
       chunks.forEach((c, i) => { if (i) o += gap; pcm.set(c, o); o += c.length; });
       return { pcm, sampleRate: SAMPLE_RATE };
     },
-    dispose() { clearInterval(watchdog); worker.terminate(); api.dead = true; },
+    dispose() {
+      api.dead = true;
+      if (cur) cur.kill('disposed');
+      cur = null;
+    },
   });
 }
