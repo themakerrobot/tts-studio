@@ -9,6 +9,10 @@
 // 목소리 목록(서버 연결 전): qwen/voices/index.json (tools/qwen3/make_presets.py finalize 결과를 올린 것)
 import { t, setUiLang, uiLang, applyDom } from './i18n.js';
 import { isMobileDevice } from './tts-client.js';
+import { createDebug } from './qwen-debug.js';
+
+// 디버그 기록(늘 남김). 주소에 ?debug 를 붙이면 화면 아래에 기록 창이 뜸
+const dbg = createDebug();
 
 const SITE_VOICES = 'qwen/voices/';
 const ENGINE_URL = 'qwen/engine/';
@@ -24,6 +28,7 @@ const IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(n
 const MOBILE_EXP = MOBILE && !IOS && /Android/i.test(navigator.userAgent);
 const LOW_MEM = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory < 4; // Chrome 이 알려 주는 대략의 RAM(GB)
 const CRASH_KEY = 'tts-studio:qwen-busy'; // 엔진을 쓰는 동안만 남는 표시. 다음에 열 때 남아 있으면 탭이 닫혔던 것
+dbg.log(`mobile ${MOBILE} · ios ${IOS} · androidExp ${MOBILE_EXP} · lowMem ${LOW_MEM}`);
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } },
@@ -82,6 +87,7 @@ el.uiBtn.onclick = () => {
 /* ================= 알림 ================= */
 let toastTimer = 0;
 function toast(msg, isError = false) {
+  if (isError) dbg.log(`toast error: ${msg}`, true);
   el.toast.textContent = msg;
   el.toast.dataset.state = isError ? 'error' : '';
   el.toast.hidden = false;
@@ -336,6 +342,7 @@ el.qMake.onclick = async () => {
   const text = state.text.trim();
   if (!text) { toast(t('q.make.noText'), true); el.qText.focus(); return; }
   const lang = state.lang;
+  dbg.log(`make ${engine.kind} voice=${v.id} lang=${lang} chars=${text.length} cached=${!!engine.cached}`, true);
   // 브라우저 엔진을 처음 쓰면 모델을 받는다고 먼저 묻기(용량이 큼)
   if (engine.kind === 'browser' && !engine.inst && !engine.cached
     && !confirm(t(MOBILE ? 'q.br.confirmMobile' : 'q.br.confirm', { mb: engine.mb }))) return;
@@ -359,7 +366,9 @@ el.qMake.onclick = async () => {
     }
     showResult('synth', blob, `qwen3-${v.id}-${lang}-${stamp()}.wav`);
     toast(t('q.made', { s: secs.toFixed(1) }));
+    dbg.log(`done ${secs.toFixed(2)}s audio, total ${elapsed()}s`, true);
   } catch (e) {
+    dbg.log(`make failed: ${e?.name} ${e?.message || e}`, true);
     if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
   } finally {
     try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
@@ -493,6 +502,7 @@ el.srvUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preven
 
 /* ================= 엔진 상태 ================= */
 function setEngine(st, msg) { el.engine.dataset.state = st; el.engine.textContent = msg; }
+let lastEngineMsg = '';
 function renderEngine() {
   const [st, msg] = engine?.kind === 'server' && engineState === 'ready'
     ? ['ok', t('q.eng.server', { device: engine.device })]
@@ -503,6 +513,7 @@ function renderEngine() {
       mobile: ['off', t('q.eng.mobile')], lowmem: ['off', t('q.eng.lowmem')], off: ['off', t('q.eng.notReady')], error: ['off', t('q.eng.notReady')],
     }[engineState];
   if (!making) setEngine(st, msg);
+  if (msg !== lastEngineMsg) { lastEngineMsg = msg; dbg.log(`engine: ${engineState} · ${msg}`); }
   renderCompose();
 }
 async function probeBrowserEngine() {
@@ -516,7 +527,7 @@ async function probeBrowserEngine() {
   } catch (_) { /* 없음 */ }
   if (!manifest?.entry) { engineState = 'off'; return; }
   // WASM 멀티스레드는 교차 출처 격리가 켜져야 됨(coi-sw.js 가 처음 한 번 새로고침으로 켬)
-  if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') { engineState = 'error'; return; }
+  if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') { dbg.log('not cross-origin isolated'); engineState = 'error'; return; }
   try {
     const base = new URL(ENGINE_URL, location.href).href;
     const mod = await import(new URL(manifest.entry, base).href);
@@ -530,18 +541,27 @@ async function probeBrowserEngine() {
     engineState = 'ready';
   } catch (e) {
     console.warn('[qwen] 브라우저 엔진을 불러오지 못함', e);
+    dbg.log(`probe failed: ${e?.message || e}`, true);
     engine = null; engineState = 'error';
   }
 }
 // 브라우저 엔진을 처음 쓸 때 만들고 모델을 받음(진행률은 만들기 버튼 옆에 표시)
+let lastProg = { key: '', got: 0 };
 async function browserInstance(signal) {
   const be = browserEngine;
   if (!be.inst) {
     be.inst = await be.mod.createQwen3({
       base: be.base, model: be.model, maxThreads: MOBILE ? 4 : 6,
+      onLog: (msg) => dbg.log(msg),
       onProgress: (p) => {
-        if (!making) return;
         const mb = (n) => Math.round(n / 1e6);
+        // 기록: 단계가 바뀔 때와 50MB 마다
+        const key = `${p.label}:${p.cached}`;
+        if (key !== lastProg.key || p.got - lastProg.got >= 50e6 || (p.total && p.got === p.total)) {
+          dbg.log(`progress ${p.label} ${mb(p.got)}/${mb(p.total)}MB cached=${p.cached ?? '-'}`, p.label === 'open');
+          lastProg = { key, got: p.got };
+        }
+        if (!making) return;
         making.step = p.label === 'open' ? t('q.br.open')
           : t(p.cached ? 'q.br.read' : 'q.br.dl', { what: t(p.label === 'codec' ? 'q.br.codec' : 'q.br.model'), got: mb(p.got), total: mb(p.total) });
         renderCompose();
@@ -549,8 +569,11 @@ async function browserInstance(signal) {
     });
   }
   try {
+    const t0 = performance.now();
     await be.inst.load();
+    dbg.log(`engine loaded ${Math.round(performance.now() - t0)}ms`, true);
   } catch (e) {
+    dbg.log(`engine load failed: ${e?.message || e}`, true);
     be.inst.dispose(); be.inst = null;
     throw e;
   }

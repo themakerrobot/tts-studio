@@ -126,3 +126,26 @@ body.qwen-page { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
   .q-tabs { width: 100%; }
   .q-tabs button { flex: 1; padding: 0 10px; }
 }
+
+/* ===== 디버그 기록 (?debug) ===== */
+.q-dbg {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+  display: flex; flex-direction: column; max-height: 42vh;
+  background: var(--pane); border-top: 1px solid var(--line);
+  box-shadow: 0 -8px 24px -12px rgba(0, 0, 0, 0.35);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.q-dbg-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); }
+.q-dbg-bar b { font-size: 13px; }
+.q-dbg-sp { flex: 1; }
+.q-dbg-bar button {
+  font: inherit; font-size: 12px; padding: 4px 10px; border-radius: var(--pill);
+  border: 1px solid var(--line); background: var(--field); color: var(--ink); cursor: pointer;
+}
+.q-dbg pre {
+  margin: 0; padding: 8px 10px; overflow: auto; flex: 1; min-height: 0;
+  font: 11px/1.45 var(--mono); color: var(--soft); white-space: pre-wrap; word-break: break-all;
+}
+.q-dbg.folded pre { display: none; }
+body.has-dbg { padding-bottom: 42vh; }
+body.has-dbg .toast { bottom: calc(42vh + 12px); }

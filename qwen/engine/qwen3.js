@@ -1,6 +1,6 @@
 // Qwen3-TTS 0.6B 브라우저 엔진 (화면 쪽). 실제 계산은 worker.js(CrispASR WASM)가 함.
 // qwen.js 와의 약속:
-//   createQwen3({ base, model, urls?, maxThreads?, onProgress })  (urls: 시험용으로 모델 주소를 바꿀 때, maxThreads: 휴대폰은 4) → { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal }) }
+//   createQwen3({ base, model, urls?, maxThreads?, onProgress, onLog? })  (urls: 시험용으로 모델 주소를 바꿀 때, maxThreads: 휴대폰은 4) → { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal }) }
 //   synthesize 는 { pcm: Float32Array, sampleRate } 를 돌려줌
 // 긴 글은 문장으로 나눠 하나씩 읽고 사이에 짧은 쉼을 넣음(멈추기는 문장 사이에서 됨)
 const SAMPLE_RATE = 24000;
@@ -79,20 +79,22 @@ export async function isCached(model = 'q4') {
   } catch (_) { return false; }
 }
 
-export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = 6, onProgress = () => {} }) {
+export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = 6, onProgress = () => {}, onLog = () => {} }) {
   const worker = new Worker(new URL('worker.js', base));
   const jobs = new Map();
   let seq = 0;
   worker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'progress') { onProgress(m); return; }
-    if (m.type === 'log') { console.debug('[qwen3]', m.msg); return; }
+    if (m.type === 'log') { console.debug('[qwen3]', m.msg); onLog(m.msg); return; }
+    if (m.type === 'beat') { onLog(`… ${m.busy} ${m.sec}s`); return; }
     const job = jobs.get(m.id);
     if (!job) return;
     jobs.delete(m.id);
     if (m.error) job.reject(new Error(m.error)); else job.resolve(m);
   };
   worker.onerror = (e) => {
+    onLog(`worker onerror: ${e.message || 'unknown'} ${e.filename || ''}:${e.lineno || ''}`);
     for (const j of jobs.values()) j.reject(new Error(e.message || 'worker error'));
     jobs.clear();
   };
@@ -121,11 +123,14 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
       const wav = (await toWav24k(refAudio)).slice(0); // 워커로 넘기면 원본이 비므로 복사본을 넘김
       await call('voice', { key: voiceKey || `${refText}:${wav.byteLength}`, wav, text: refText }, [wav]);
       const parts = splitText(text);
+      onLog(`synthesize ${language} ${text.length} chars → ${parts.length} parts, threads ${threads}`);
       const chunks = [];
       for (let i = 0; i < parts.length; i++) {
         if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
         onPart(i + 1, parts.length);
         const r = await call('synth', { text: parts[i], lang });
+        const sec = r.pcm.length / SAMPLE_RATE;
+        onLog(`part ${i + 1}/${parts.length} "${parts[i].slice(0, 24)}" → ${sec.toFixed(2)}s audio in ${(r.ms / 1000).toFixed(1)}s (x${(r.ms / 1000 / sec).toFixed(1)})`);
         chunks.push(r.pcm);
       }
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError');

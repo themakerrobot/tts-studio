@@ -6,6 +6,7 @@
 //             { id, type: 'voice', key, wav: ArrayBuffer, text }
 //             { id, type: 'synth', text, lang }
 // 보내는 메시지: { id, ok, ... } | { id, error } | { type: 'progress', label, got, total, cached } | { type: 'log', msg }
+//             { type: 'beat', busy, sec }  (일하는 동안 5초마다. 디버그 기록에서 멈춤과 느림을 가름)
 //
 // 메모리: 모델 파일은 한 번에 하나만, 사본 없이 다룸(휴대폰에서도 돌도록)
 //   - 받기: 미리 잡은 버퍼 하나에 바로 채움. 기기 보관(Cache Storage)은 같은 흐름을 나눠(tee) 동시에 저장
@@ -17,6 +18,7 @@ const LOADER = './libwhisper.js';
 const MODEL_CACHE = 'tts-studio-qwen3';
 const MODEL_PATH = '/models/qwen3-tts-12hz-0.6b-base.gguf';
 const CODEC_PATH = '/models/qwen3-tts-tokenizer-12hz.gguf';
+const START_TIMEOUT_MS = 90000; // 엔진(WASM + 스레드) 시작이 이보다 길면 실패로 봄
 
 if (self.name === 'em-pthread') {
   importScripts(LOADER);
@@ -31,10 +33,20 @@ function main() {
   let opened = false;
   let voiceKey = null;
   const post = (m, t) => self.postMessage(m, t || []);
-  const ready = whisper_factory({
-    print: (msg) => post({ type: 'log', msg }),
-    printErr: (msg) => post({ type: 'log', msg }),
-  }).then((m) => { M = m; });
+  const log = (msg) => post({ type: 'log', msg });
+  self.addEventListener('error', (e) => log(`worker error: ${e.message}`));
+  self.addEventListener('unhandledrejection', (e) => log(`worker unhandled: ${e.reason?.message || e.reason}`));
+  const tStart = Date.now();
+  const ready = Promise.race([
+    whisper_factory({ print: log, printErr: log }).then((m) => { M = m; log(`wasm ready ${Date.now() - tStart}ms`); }),
+    new Promise((_, rej) => setTimeout(() => rej(new Error(`engine start timeout (${START_TIMEOUT_MS / 1000}s)`)), START_TIMEOUT_MS)),
+  ]);
+  ready.catch((e) => log(`wasm start failed: ${e?.message || e}`));
+
+  // 일하는 동안 5초마다 살아 있음을 알림(계산은 다른 스레드라 이 스레드는 비어 있음)
+  let busy = null, busySince = 0;
+  const setBusy = (what) => { busy = what; busySince = Date.now(); };
+  setInterval(() => { if (busy) post({ type: 'beat', busy, sec: Math.round((Date.now() - busySince) / 1000) }); }, 5000);
 
   // 큰 모델 파일: 기기에 있으면 거기서, 없으면 받으면서 기기에 저장. 버퍼 하나에만 담아 돌려줌
   async function fetchFile(url, label, size) {
@@ -91,17 +103,27 @@ function main() {
 
   async function load({ urls, sizes = {}, threads }) {
     if (opened) return {};
+    let t = Date.now();
     // 1) 모델: 받기 → 열기(가중치를 엔진 메모리로 읽음) → 파일 지우기
+    setBusy('model fetch');
     put(MODEL_PATH, await fetchFile(urls.model, 'model', sizes.model));
+    log(`model fetched ${Date.now() - t}ms`); t = Date.now();
     post({ type: 'progress', label: 'open', got: 0, total: 0 });
+    setBusy('model open');
     const ok = await new Promise((resolve) => M.ttsOpenExplicitAsync(MODEL_PATH, 'qwen3-tts', threads, resolve));
     drop(MODEL_PATH);
-    if (!ok) throw new Error('ttsOpenExplicitAsync failed');
+    log(`model open ${ok ? 'ok' : 'FAILED'} ${Date.now() - t}ms (threads ${threads})`); t = Date.now();
+    if (!ok) { setBusy(null); throw new Error('ttsOpenExplicitAsync failed'); }
     // 2) 코덱: 받기 → 불러오기 → 파일 지우기
+    setBusy('codec fetch');
     put(CODEC_PATH, await fetchFile(urls.codec, 'codec', sizes.codec));
+    log(`codec fetched ${Date.now() - t}ms`); t = Date.now();
     post({ type: 'progress', label: 'open', got: 0, total: 0 });
+    setBusy('codec open');
     const rc = M.ttsSetCodecPath(CODEC_PATH);
     drop(CODEC_PATH);
+    log(`codec open rc=${rc} ${Date.now() - t}ms`);
+    setBusy(null);
     if (rc !== 0) throw new Error(`ttsSetCodecPath failed (${rc})`);
     opened = true;
     return {};
@@ -110,9 +132,13 @@ function main() {
   async function voice({ key, wav, text }) {
     if (!opened) throw new Error('engine not loaded');
     if (voiceKey === key) return {};
+    setBusy('voice');
     put('/voices/ref.wav', new Uint8Array(wav));
+    const t = Date.now();
     const rc = M.ttsSetVoice('/voices/ref.wav', text);
+    log(`voice rc=${rc} ${Date.now() - t}ms (${wav.byteLength} bytes)`);
     drop('/voices/ref.wav');
+    setBusy(null);
     if (rc !== 0) throw new Error(`ttsSetVoice failed (${rc})`);
     voiceKey = key;
     return {};
@@ -122,7 +148,9 @@ function main() {
     if (!opened) throw new Error('engine not loaded');
     if (M.sessionSetTargetLanguage) M.sessionSetTargetLanguage(lang);
     const t0 = Date.now();
+    setBusy(`synth ${text.length} chars`);
     const pcm = await new Promise((resolve) => M.ttsSynthesizeAsync(text, resolve));
+    setBusy(null);
     if (!pcm || !pcm.length) throw new Error('no audio');
     const out = new Float32Array(pcm);
     return { pcm: out, ms: Date.now() - t0, transfer: [out.buffer] };
@@ -144,5 +172,5 @@ function main() {
       }
     });
   };
-  post({ type: 'log', msg: 'worker started' });
+  log('worker started');
 }

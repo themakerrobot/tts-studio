@@ -18,7 +18,7 @@
 | `coi-sw.js` | 서비스 워커. 교차 출처 격리(COOP/COEP, WASM 다중 스레드용) + 앱 파일 보관(오프라인 실행) |
 | `manifest.webmanifest`, `icons/` | 홈 화면에 추가(앱 설치)용 정보와 아이콘 |
 | `vendor/ort/` | onnxruntime-web 1.22.0 `dist/` 파일 3개(수정 없음). jsDelivr 에서 못 받을 때 쓰는 대비 사본 |
-| `qwen.html`, `qwen.js`, `qwen.css` | Qwen3 화면(음성 합성 / 보이스 디자인). 엔진은 GPU 서버 연결 → 브라우저 엔진 순서 |
+| `qwen.html`, `qwen.js`, `qwen.css`, `qwen-debug.js` | Qwen3 화면(음성 합성 / 보이스 디자인). 엔진은 GPU 서버 연결 → 브라우저 엔진 순서 |
 | `qwen/voices/` | 목소리 프리셋 `index.json` 과 `<id>/ref_{ko,en}.wav·txt`, `preview_{ko,en}.wav` |
 | `qwen/engine/` | 브라우저 엔진. `manifest.json`(진입 파일·모델), `qwen3.js`(화면 쪽 창구·글 나누기·24kHz 변환), `worker.js`, `libwhisper.js/.wasm`(CrispASR 빌드) |
 | `tools/qwen3/` | `make_presets.py`(프리셋 만들기), `server.py`(GPU 서버, FastAPI) |
@@ -108,6 +108,7 @@
 - 메모리(Chromium 렌더러 최대 RSS, q4): 최대 약 2.6GB, 합성 중 약 2.3GB. 모델 파일은 미리 잡은 버퍼 하나에 받고(기기 저장은 `tee` 로 동시에), 가상 파일이 그 버퍼를 복사 없이 쓰며(`canOwn`), 엔진이 읽은 뒤 바로 지움. 모델을 열고 지운 다음에 코덱을 받음. 나머지는 엔진 쪽(가중치, KV 캐시 4096 칸, 코덱 F16→F32 변환본)이라 엔진 소스를 고치지 않고는 더 줄지 않음.
 - 휴대폰: Android 만 실험으로 엶(`navigator.deviceMemory` < 4 이면 막음). iPhone·iPad 는 미리 듣기만. 엔진을 쓰는 동안 `localStorage` 에 표시를 두고, 다음에 열 때 남아 있으면 페이지가 강제로 닫혔던 것으로 보고 알림.
 - 보이스 디자인(1.7B)은 서버 연결에서만.
+- 디버그: `qwen.html?debug` 로 열면 화면 아래에 기록 창(기기 정보, 받기·엔진 준비·목소리·문장별 시간과 배속, 엔진 로그, 오류)이 뜸. 기록은 `?debug` 없이도 `localStorage`(`tts-studio:qwen-debug`, 최근 500줄)에 남으므로 페이지가 강제로 닫힌 뒤 `?debug` 로 다시 열어도 볼 수 있음. 일하는 동안 워커가 5초마다 `… 단계 n초` 를 남겨 멈춤과 느림을 가름.
 
 ## 로컬 실행
 ```
