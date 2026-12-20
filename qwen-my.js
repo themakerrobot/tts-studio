@@ -198,17 +198,31 @@ export function setupRecorder({ log = () => {} } = {}) {
     } finally { busy = false; render(); }
   }
 
+  // 높은 비트레이트로 녹음(기본값은 브라우저마다 낮게 잡히기도 함)
+  function makeRecorder(stream) {
+    const types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    const mimeType = types.find((m) => window.MediaRecorder?.isTypeSupported?.(m));
+    try {
+      return new MediaRecorder(stream, { audioBitsPerSecond: 128000, ...(mimeType ? { mimeType } : {}) });
+    } catch (_) {
+      return new MediaRecorder(stream);
+    }
+  }
+
   async function startRec() {
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      // 잡음 제거·자동 음량·에코 제거를 끄고 원음 그대로 받음(켜면 목소리 결이 뭉개져 복제 품질이 떨어짐)
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch (e) {
       log(`mic failed: ${e?.name} ${e?.message || e}`);
       setNote(t(e?.name === 'NotAllowedError' ? 'q.my.micDenied' : 'q.my.micFail'), true);
       return;
     }
     const chunks = [];
-    const mr = new MediaRecorder(stream);
+    const mr = makeRecorder(stream);
+    const ts = stream.getAudioTracks()[0]?.getSettings?.() || {};
+    log(`mic ${ts.sampleRate || '?'}Hz ec=${ts.echoCancellation} ns=${ts.noiseSuppression} agc=${ts.autoGainControl} ${mr.mimeType} ${mr.audioBitsPerSecond || '?'}bps`);
     mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     mr.onstop = async () => {
       const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });

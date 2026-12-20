@@ -114,7 +114,7 @@
   - 상한에 닿으면 시드를 바꿔(42 → 4242 → 777) 그 조각만 다시 만듦. 셋 다 닿으면 끊긴 소리를 씀
   - 워커가 죽거나(`Aborted(` 기록, `onerror`) 멈추면(60초) 새로 띄우고 모델을 기기 저장소에서 다시 읽은 뒤 다음 시드로 이어 감(한 번 만들기에 최대 2회)
 - 스레드: `max(2, min(4, hardwareConcurrency - 1))`. 워커가 60초 동안 소식이 없으면 끄고 새 워커로 이어 감.
-- 내 목소리(`qwen-my.js`): 마이크(`MediaRecorder`, 에코·잡음 줄이기 켬) 또는 소리 파일 → 24kHz 모노 16bit WAV(앞뒤 무음 자르기·크기 0.9·최대 20초) → IndexedDB `tts-studio-qwen-my`(`voices`: `{ id, name, lang, text, wav, sec, created, consent }`). 목록 맨 앞 `업로드한 목소리` 묶음.
+- 내 목소리(`qwen-my.js`): 마이크(`MediaRecorder` 128kbps, 에코 제거·잡음 제거·자동 음량 끔 — 켜면 고음 목소리의 음질 추정치(SQUIM MOS)가 4.4→2.2~3.1로 떨어짐) 또는 소리 파일 → 24kHz 모노 16bit WAV(앞뒤 무음 자르기·크기 0.9·최대 20초) → IndexedDB `tts-studio-qwen-my`(`voices`: `{ id, name, lang, text, wav, sec, created, consent }`). 목록 맨 앞 `업로드한 목소리` 묶음.
   - 녹음한 언어의 대본으로 두 언어 모두 읽음(녹음한 언어가 가장 자연스러움).
   - 내보내기 파일: `{ type: 'tts-studio-qwen-voice', version: 1, name, lang, text, sec, created, consent: true, wav: base64 }`, 이름 `qwen3-voice-YYYYMMDD-HHMM.json`. 가져올 때 WAV 형식이 다르면 다시 다듬음.
   - GPU 서버: `/health` 의 `custom: true` 일 때 `POST /synth_ref { audio: base64 WAV, ref_text, lang, text }`. 서버는 녹음을 디스크에 쓰지 않고 복제 프롬프트만 메모리에 최근 8개 둠.
