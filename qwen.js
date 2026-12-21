@@ -417,6 +417,7 @@ function renderCompose() {
   if (making?.kind === 'synth') note = making.step || (engine?.kind === 'server' && !engine.loaded.clone ? t('q.firstLoad') : t('q.stopHint'));
   else if (engineState === 'mobile') note = t('q.make.mobile');
   else if (engineState === 'lowmem') note = t('q.make.lowmem');
+  else if (engineState === 'iso') note = t('q.make.iso');
   else if (engineState === 'off' || engineState === 'error') note = t('q.make.notReady');
   else if (engineState === 'checking' || engineState === 'loading') note = t(engineState === 'loading' ? 'q.eng.loading' : 'q.eng.checking');
   else if (!v || !isReady(v)) note = t('q.make.noVoice');
@@ -638,7 +639,7 @@ function renderEngine() {
       ? (MOBILE ? ['ok', t(engine.cached ? 'q.eng.browserExp' : 'q.eng.browserExpNew')] : ['ok', t(engine.cached ? 'q.eng.browser' : 'q.eng.browserNew')])
       : {
       checking: ['load', t('q.eng.checking')], loading: ['load', t('q.eng.loading')], ready: ['ok', t('q.eng.ready')],
-      mobile: ['off', t('q.eng.mobile')], lowmem: ['off', t('q.eng.lowmem')], off: ['off', t('q.eng.notReady')], error: ['off', t('q.eng.notReady')],
+      mobile: ['off', t('q.eng.mobile')], lowmem: ['off', t('q.eng.lowmem')], off: ['off', t('q.eng.notReady')], error: ['off', t('q.eng.notReady')], iso: ['off', t('q.eng.iso')],
     }[engineState];
   if (!making) setEngine(st, msg);
   if (msg !== lastEngineMsg) { lastEngineMsg = msg; dbg.log(`engine: ${engineState} · ${msg}`); }
@@ -655,7 +656,7 @@ async function probeBrowserEngine() {
   } catch (_) { /* 없음 */ }
   if (!manifest?.entry) { engineState = 'off'; return; }
   // WASM 멀티스레드는 교차 출처 격리가 켜져야 됨(coi-sw.js 가 처음 한 번 새로고침으로 켬)
-  if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') { dbg.log('not cross-origin isolated'); engineState = 'error'; return; }
+  if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') { dbg.log(`not cross-origin isolated (sw controller ${!!navigator.serviceWorker?.controller})`); engineState = 'iso'; return; }
   try {
     const base = new URL(ENGINE_URL, location.href).href;
     const mod = await import(new URL(manifest.entry, base).href);

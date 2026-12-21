@@ -23,12 +23,21 @@
     // 교차 출처 격리(coi-sw.js): 나중에 붙일 WASM 엔진이 CPU 여러 코어를 쓰도록. 처음 한 번만 자동 새로고침
     (function () {
       if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
-      navigator.serviceWorker.register('coi-sw.js').then(function () {
-        if (window.crossOriginIsolated || sessionStorage.getItem('coi-reloaded')) return;
-        var reload = function () { sessionStorage.setItem('coi-reloaded', '1'); location.reload(); };
-        if (navigator.serviceWorker.controller) reload();
-        else navigator.serviceWorker.addEventListener('controllerchange', reload);
-      }).catch(function () {});
+      // 강력 새로고침(Ctrl+F5)은 서비스 워커를 건너뛰어 격리가 꺼짐. 같은 주소로 다시 열면(reload·replace) 그 상태를 이어받으므로
+      // 주소에 ?coi=시도 횟수 를 붙여 새로 이동함(최대 2번). 격리가 켜지거나 포기하면 표시를 지움
+      var m = /[?&]coi=(\d+)/.exec(location.search), n = m ? +m[1] : 0;
+      // 다른 매개변수(?debug 등)는 글자 그대로 둠
+      var rest = location.search.replace(/[?&]coi=\d+/, '').replace(/^&/, '?');
+      var clean = function () {
+        if (!m) return;
+        try { history.replaceState(history.state, '', location.pathname + rest + location.hash); } catch (_) {}
+      };
+      navigator.serviceWorker.register('coi-sw.js').then(function (reg) {
+        if (window.crossOriginIsolated || n >= 2) { clean(); return; }
+        var go = function () { location.replace(location.pathname + (rest ? rest + '&' : '?') + 'coi=' + (n + 1) + location.hash); };
+        if (navigator.serviceWorker.controller || reg.active) go();
+        else navigator.serviceWorker.addEventListener('controllerchange', go);
+      }).catch(clean);
     })();
   </script>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>

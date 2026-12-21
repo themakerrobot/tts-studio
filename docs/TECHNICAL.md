@@ -129,7 +129,7 @@
 python3 -m http.server 8000
 # http://localhost:8000/
 ```
-`coi-sw.js` 는 HTTPS 또는 localhost 에서만 동작합니다. 첫 방문 때 한 번 자동으로 새로고침해 교차 출처 격리를 켭니다.
+`coi-sw.js` 는 HTTPS 또는 localhost 에서만 동작합니다. 첫 방문 때 한 번 자동으로 새로고침해 교차 출처 격리를 켭니다. 강력 새로고침(Ctrl+F5)은 서비스 워커를 건너뛰어 격리가 꺼지고, 같은 주소로 다시 열어도(`reload`·`replace`) 그 상태가 이어지므로 주소에 `?coi=시도 횟수`를 붙여 새로 이동합니다(최대 2번, 켜지면 표시를 지움). 그래도 꺼져 있으면 Qwen3 화면에 '새로고침(F5)' 안내가 뜹니다.
 
 ## GitHub Pages
 저장소 Settings → Pages → Branch `main` / `(root)`. 게시 주소: https://themakerrobot.github.io/tts-studio/
