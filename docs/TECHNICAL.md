@@ -115,6 +115,7 @@
   - 상한에 닿으면 시드를 바꿔(42 → 4242 → 777) 그 조각만 다시 만듦. 셋 다 닿으면 끊긴 소리를 씀
   - 워커가 죽거나(`Aborted(` 기록, `onerror`) 멈추면(60초) 새로 띄우고 모델을 기기 저장소에서 다시 읽은 뒤 다음 시드로 이어 감(한 번 만들기에 최대 2회)
 - 스레드: `max(2, min(4, hardwareConcurrency - 1))`. 워커가 60초 동안 소식이 없으면 끄고 새 워커로 이어 감.
+  - 엔진 워커와 계산 스레드에는 코어 수를 최대 4로 보여 줌(`worker.js` 가 `hardwareConcurrency` 를 덮어씀). 코덱을 열 때 가중치 재배열(`permute_convt1d_weight`)이 코어 수만큼 스레드를 만들고 워커 주 스레드에서 기다리는데, 코어가 많으면(20에서 재현) 미리 만든 스레드 8개를 넘어 새 스레드가 필요해지고 그걸 만들 주 스레드가 막혀 있어 영영 멈췄음(코덱 열기 → 60초 감시로 꺼짐). 4로 줄인 뒤 0.5초 안팎
 - 내 목소리(`qwen-my.js`): 마이크(`MediaRecorder` 128kbps, 에코 제거·잡음 제거·자동 음량 끔 — 켜면 고음 목소리의 음질 추정치(SQUIM MOS)가 4.4→2.2~3.1로 떨어짐) 또는 소리 파일 → 24kHz 모노 16bit WAV(앞뒤 무음 자르기·크기 0.9·최대 20초) → IndexedDB `tts-studio-qwen-my`(`voices`: `{ id, name, lang, text, wav, sec, created, consent }`). 목록 맨 앞 `업로드한 목소리` 묶음.
   - 녹음한 언어의 대본으로 두 언어 모두 읽음(녹음한 언어가 가장 자연스러움).
   - 내보내기 파일: `{ type: 'tts-studio-qwen-voice', version: 1, name, lang, text, sec, created, consent: true, wav: base64 }`, 이름 `qwen3-voice-YYYYMMDD-HHMM.json`. 가져올 때 WAV 형식이 다르면 다시 다듬음.

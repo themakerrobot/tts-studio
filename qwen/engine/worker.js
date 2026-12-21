@@ -23,6 +23,17 @@ const MODEL_CACHE = 'tts-studio-qwen3';
 const MODEL_PATH = '/models/qwen3-tts-12hz-0.6b-base.gguf';
 const CODEC_PATH = '/models/qwen3-tts-tokenizer-12hz.gguf';
 const START_TIMEOUT_MS = 90000; // 엔진(WASM + 스레드) 시작이 이보다 길면 실패로 봄
+const MAX_CORES = 4; // qwen3.js 의 MAX_THREADS 와 같음
+
+// 엔진에게 보이는 코어 수를 최대 4로 줄임(이 워커와 계산 스레드 모두).
+// 코덱을 불러올 때 가중치 재배열이 '코어 수만큼' 스레드를 만들고 기다리는데, 이 일은 워커 주 스레드에서 동기로 돎.
+// 코어가 많은 PC(예: 20)에서는 미리 만든 스레드(8개)를 넘겨 새 스레드가 필요해지고,
+// 새 스레드는 바로 그 막혀 있는 주 스레드가 만들어야 해서 영영 끝나지 않음(코덱 열기에서 멈춤 → 1분 감시로 꺼짐)
+{
+  const real = (self.navigator && navigator.hardwareConcurrency) || MAX_CORES;
+  const cores = Math.max(1, Math.min(MAX_CORES, real));
+  try { Object.defineProperty(WorkerNavigator.prototype, 'hardwareConcurrency', { get: () => cores, configurable: true }); } catch (_) { /* 못 바꾸는 브라우저 */ }
+}
 
 if (self.name === 'em-pthread') {
   importScripts(LOADER);
