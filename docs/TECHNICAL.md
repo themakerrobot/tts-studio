@@ -114,7 +114,10 @@
   패치 두 가지:
   - `sessionSetMaxNewTokens(n)` 이 qwen3 의 디코드 프레임 상한(`max_codec_steps`)도 바꾸게 함(원본은 qwen3 에 안 먹음)
   - `ttsSetVoiceAsync(path, refText, cb)`: 목소리 넣기를 계산 스레드에서 비동기로. 원래 `ttsSetVoice` 는 워커 주 스레드를 막은 채 기준 녹음(WAV)의 화자·코덱 인코더를 돌리며 계산 스레드를 새로 띄우려다 기기에 따라 멈췄음(스레드 6에서 재현 → 패치 후 3초 안팎)
-- 모델: Hugging Face `cstr/qwen3-tts-0.6b-base-GGUF` 의 `q4_k`(533MB, 기본) 또는 `q8_0`(986MB) + `cstr/qwen3-tts-tokenizer-12hz-GGUF`(358MB). Cache Storage `tts-studio-qwen3` 에 보관.
+- 모델: Hugging Face `cstr/qwen3-tts-0.6b-base-GGUF` 의 `q8_0`(986MB, PC) 또는 `q4_k`(533MB, 휴대폰·RAM 8GB 미만 PC) + `cstr/qwen3-tts-tokenizer-12hz-GGUF`(358MB). Cache Storage `tts-studio-qwen3` 에 보관. 지금 모델을 열고 나면 기기에 남은 다른 모델 파일은 지움(`dropOtherModels`).
+  - PC 를 q8 로 둔 이유(아나운서 남자, 3문장 × 시드 3개): 4비트는 음높이가 기준 녹음(108Hz)보다 평균 28Hz 높고 문장 첫머리가 여자 목소리로 튄 경우가 1번 있었음. 8비트는 +20Hz, 튄 경우 없음. 원본(bf16 가중치, fp32 계산)은 +14Hz. 1.7B Base 는 0.6B 원본보다 낫지 않았음(닮음 0.946 대 0.966)
+  - 대가: 문장당 20~50% 느림, 브라우저 메모리 최대 약 3.3GB(q4 는 2.6GB)
+  - 보이스 팩은 q4 로 계산했지만 q8 로 계산해도 바이트까지 같음(화자 인코더는 양자화되지 않음) → 그대로 씀
 - 목소리: 프리셋마다 미리 계산한 보이스 팩 `voice_{lang}.gguf`(화자 임베딩 1024 + 기준 코드 T×16, 7~13KB)를 읽기만 함. 팩이 없거나 내 목소리면 기준 녹음(WAV)을 그 자리에서 계산(`ttsSetVoiceAsync`, 3~4초).
   팩 만들기: `tools/qwen3/bake_voice.cpp`(CrispASR C API, 브라우저 엔진과 같은 C++ 계산)로 값을 뽑고 `tools/qwen3/make_voice_packs.py` 가 GGUF 로 묶음. 같은 시드에서 WAV 로 넣은 것과 결과가 같음. 파이썬 qwen-tts 로 계산한 값은 조금 달라 문장에 따라 결과가 바뀌어 쓰지 않음.
 - 프리셋 나이·성별: 0.6B 복제는 기준 녹음의 나이·성별 느낌을 그대로 따라감(기준 녹음과 미리 듣기의 추정치가 거의 같음). 설명대로 안 들리면 원인은 1.7B VoiceDesign 단계이며, 같은 설명에서도 시드에 따라 크게 달라짐. 그래서 후보를 여러 개 만들어 고르고(`seeds`), 할머니처럼 시드로 안 되는 목소리는 기준 녹음을 WORLD 로 다듬음(`age_fx`: 음높이 0.8~0.9배, 5.5Hz 떨림, 숨소리, 공명 0.93~0.95배, 속도 0.85~0.9배). 바꾼 목소리: 남자아이(한·영), 할아버지(한), 할머니(한·영), 남학생(영).
@@ -129,7 +132,7 @@
   - 녹음한 언어의 대본으로 두 언어 모두 읽음(녹음한 언어가 가장 자연스러움).
   - 내보내기 파일: `{ type: 'tts-studio-qwen-voice', version: 1, name, lang, text, sec, created, consent: true, wav: base64 }`, 이름 `qwen3-voice-YYYYMMDD-HHMM.json`. 가져올 때 WAV 형식이 다르면 다시 다듬음.
   - GPU 서버: `/health` 의 `custom: true` 일 때 `POST /synth_ref { audio: base64 WAV, ref_text, lang, text }`. 서버는 녹음을 디스크에 쓰지 않고 복제 프롬프트만 메모리에 최근 8개 둠.
-- 메모리(Chromium 렌더러 최대 RSS, q4): 최대 약 2.6GB, 합성 중 약 2.3GB. 모델 파일은 미리 잡은 버퍼 하나에 받고(기기 저장은 `tee` 로 동시에), 가상 파일이 그 버퍼를 복사 없이 쓰며(`canOwn`), 엔진이 읽은 뒤 바로 지움. 모델을 열고 지운 다음에 코덱을 받음. 나머지는 엔진 쪽(가중치, KV 캐시 4096 칸, 코덱 F16→F32 변환본)이라 엔진 소스를 고치지 않고는 더 줄지 않음.
+- 메모리(Chromium 렌더러 최대 RSS): q4 최대 약 2.6GB(합성 중 약 2.3GB), q8 최대 약 3.3GB. 모델 파일은 미리 잡은 버퍼 하나에 받고(기기 저장은 `tee` 로 동시에), 가상 파일이 그 버퍼를 복사 없이 쓰며(`canOwn`), 엔진이 읽은 뒤 바로 지움. 모델을 열고 지운 다음에 코덱을 받음. 나머지는 엔진 쪽(가중치, KV 캐시 4096 칸, 코덱 F16→F32 변환본)이라 엔진 소스를 고치지 않고는 더 줄지 않음.
 - 휴대폰: Android 만 실험으로 엶(`navigator.deviceMemory` < 4 이면 막음). iPhone·iPad 는 미리 듣기만. 엔진을 쓰는 동안 `localStorage` 에 표시를 두고, 다음에 열 때 남아 있으면 페이지가 강제로 닫혔던 것으로 보고 알림.
 - 보이스 디자인(1.7B)은 서버 연결에서만.
 - 디버그: `qwen.html?debug` 로 열면 화면 아래에 기록 창(기기 정보, 받기·엔진 준비·목소리·문장별 시간과 배속, 엔진 로그, 오류)이 뜸. 기록은 `?debug` 없이도 `localStorage`(`tts-studio:qwen-debug`, 최근 500줄)에 남으므로 페이지가 강제로 닫힌 뒤 `?debug` 로 다시 열어도 볼 수 있음. 일하는 동안 워커가 5초마다 `… 단계 n초` 를 남겨 멈춤과 느림을 가름.

@@ -660,7 +660,11 @@ async function probeBrowserEngine() {
   try {
     const base = new URL(ENGINE_URL, location.href).href;
     const mod = await import(new URL(manifest.entry, base).href);
-    const model = manifest.model || 'q4';
+    // 모델: PC 는 q8(4비트보다 목소리가 덜 흔들림: 음높이가 기준에 더 가깝고 다른 성별로 튀지 않음. 브라우저 메모리 최대 약 3.3GB)
+    // 휴대폰과 RAM 8GB 미만 PC 는 q4(최대 약 2.6GB). deviceMemory 는 크롬 계열만 알려 주며 8 이 최댓값
+    const small = MOBILE || (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory < 8);
+    const model = (small ? manifest.model : manifest.modelPc || manifest.model) || 'q4';
+    dbg.log(`browser model ${model}`);
     // 실험: 주소에 ?gpu=1 을 붙이면 그래픽카드(WebGPU)로 계산하는 엔진을 씀. JSPI(WebAssembly.Suspending)와 WebGPU 가 있어야 함
     // GPU 가 shader-f16 을 지원하지 않으면 엔진이 알아서 CPU 로 계산함(기록의 qwen3_tts: backend= 줄로 확인)
     const jspi = typeof WebAssembly.Suspending === 'function';
@@ -714,6 +718,8 @@ async function browserInstance(signal) {
   }
   if (signal.aborted) throw new DOMException('aborted', 'AbortError');
   be.cached = true;
+  // 예전에 받아 둔 다른 모델(예: PC 의 q4)은 지움. 지금 모델을 다 받고 연 뒤에만
+  if (be.mod.dropOtherModels) be.mod.dropOtherModels(be.model).then((n) => { if (n) dbg.log(`dropped ${n} old model file(s)`, true); });
   return be.inst;
 }
 

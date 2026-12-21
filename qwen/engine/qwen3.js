@@ -104,6 +104,19 @@ export async function isCached(model = 'q4') {
   } catch (_) { return false; }
 }
 
+// 기기에 받아 둔 다른 모델 파일을 지움(PC 를 q4 → q8 로 바꾼 뒤 남은 533MB 등). 지운 개수를 돌려줌
+export async function dropOtherModels(keep) {
+  let n = 0;
+  try {
+    const c = await caches.open(CACHE_NAME);
+    for (const [k, v] of Object.entries(MODELS)) {
+      if (k === keep || k === 'codec' || !v.model) continue;
+      if (await c.delete(v.model)) n++;
+    }
+  } catch (_) { /* 저장소 못 씀 */ }
+  return n;
+}
+
 // 엔진이 죽거나 멈춘 경우의 오류(다시 띄우면 이어서 할 수 있음)
 function engineError(msg) {
   const e = new Error(msg);

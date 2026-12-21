@@ -172,7 +172,7 @@ Mac 은 `Ctrl` 대신 `⌘`, `Alt` 대신 `⌥` 입니다.
 
 | 방법 | 준비 | 속도 | 보이스 디자인 |
 |---|---|---|---|
-| 브라우저 엔진 (기본) | 없음. 처음 한 번 약 891MB(모델 533MB + 코덱 358MB)를 받아 기기에 저장 | PC CPU 로 돌아 느림(문장 하나에 수십 초) | 안 됨 |
+| 브라우저 엔진 (기본) | 없음. 처음 한 번 PC 는 약 1.34GB(8비트 모델 986MB + 코덱 358MB), 휴대폰은 약 891MB(4비트 모델 533MB + 코덱)를 받아 기기에 저장 | PC CPU 로 돌아 느림(문장 하나에 수십 초) | 안 됨 |
 | GPU 서버 연결 | NVIDIA GPU PC 에서 `tools/qwen3/server.py` 실행 | 빠름 | 됨 |
 
 - 브라우저 엔진은 [CrispASR](https://github.com/CrispStrobe/CrispASR)(MIT)를 WebAssembly 로 빌드한 것입니다(`qwen/engine/`). 긴 글은 짧게 나눠 차례로 읽습니다.

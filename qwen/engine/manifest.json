@@ -1,5 +1,6 @@
 {
  "entry": "qwen3.js",
  "model": "q4",
- "note": "브라우저용 Qwen3-TTS 0.6B 엔진. libwhisper.js/.wasm 은 CrispASR(MIT)를 --proxy-to-pthread 로 빌드한 것. 모델(q4: Q4_K 533MB, q8: Q8_0 986MB)과 코덱(358MB)은 Hugging Face cstr/* 에서 받음(Apache-2.0)."
+ "modelPc": "q8",
+ "note": "브라우저용 Qwen3-TTS 0.6B 엔진. libwhisper.js/.wasm 은 CrispASR(MIT)를 --proxy-to-pthread 로 빌드한 것(gpu/ 는 WebGPU 실험 빌드). 모델은 PC 는 q8(Q8_0 986MB), 휴대폰은 q4(Q4_K 533MB), 코덱(358MB)과 함께 Hugging Face cstr/* 에서 받음(Apache-2.0)."
 }
