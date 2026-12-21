@@ -5,14 +5,18 @@
   "en": "Child, boy"
  },
  "instruct": {
-  "ko": "Korean boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation",
-  "en": "American boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation, native American English accent"
+  "ko": "A little Korean boy, 8 years old, a real young child's voice before puberty, high-pitched but boyish, small and light timbre, playful, curious and excited",
+  "en": "A little American boy, 8 years old, a real young child's voice before puberty, high-pitched but boyish, small and light timbre, playful, curious and excited, native American English accent"
  },
  "take": {
   "ko": 1,
   "en": 1
  },
  "en_source": "design",
+ "seed": {
+  "ko": 77,
+  "en": 11
+ },
  "refs": {
   "ko": {
    "audio": "ref_ko.wav",

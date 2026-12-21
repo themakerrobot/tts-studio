@@ -40,8 +40,8 @@
     "en": "Child, boy"
    },
    "instruct": {
-    "ko": "Korean boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation",
-    "en": "American boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation, native American English accent"
+    "ko": "A little Korean boy, 8 years old, a real young child's voice before puberty, high-pitched but boyish, small and light timbre, playful, curious and excited",
+    "en": "A little American boy, 8 years old, a real young child's voice before puberty, high-pitched but boyish, small and light timbre, playful, curious and excited, native American English accent"
    },
    "en_source": "design",
    "refs": {
@@ -349,7 +349,7 @@
    },
    "instruct": {
     "ko": "Korean grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice",
-    "en": "American grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice, native American English accent"
+    "en": "An elderly American woman, about 80 years old, a clearly old and aged female voice, thin, slightly trembling and breathy, slow and gentle speech, warm loving grandmother, native American English accent"
    },
    "en_source": "design",
    "refs": {

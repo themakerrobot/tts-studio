@@ -6,13 +6,33 @@
  },
  "instruct": {
   "ko": "Korean grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice",
-  "en": "American grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice, native American English accent"
+  "en": "An elderly American woman, about 80 years old, a clearly old and aged female voice, thin, slightly trembling and breathy, slow and gentle speech, warm loving grandmother, native American English accent"
  },
  "take": {
   "ko": 1,
   "en": 1
  },
  "en_source": "design",
+ "seed": {
+  "ko": 1001,
+  "en": 22
+ },
+ "age_fx": {
+  "ko": {
+   "f0": 0.8,
+   "tremor": 0.07,
+   "breath": 0.45,
+   "warp": 0.93,
+   "speed": 0.85
+  },
+  "en": {
+   "f0": 0.9,
+   "tremor": 0.05,
+   "breath": 0.35,
+   "warp": 0.95,
+   "speed": 0.9
+  }
+ },
  "refs": {
   "ko": {
    "audio": "ref_ko.wav",

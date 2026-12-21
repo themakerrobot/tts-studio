@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qwen3-TTS 목소리 프리셋 만들기 (한국어·영어 각각, NVIDIA GPU 예: RTX 5090)
+"""Qwen3-TTS 목소리 프리셋 만들기 (한국어·영어 각각, NVIDIA GPU 예: RTX 5090 · --device cpu 도 됨)
 
 1) design   : 1.7B VoiceDesign 으로 프리셋마다 한국어 후보·영어 후보를 여러 개 만듦
               → presets_work/<id>/take1.wav …     (한국어 후보, 한국어 문장)
@@ -22,6 +22,12 @@
   python make_presets.py finalize                      # 각 프리셋 후보 1 사용
   python make_presets.py finalize --pick kid_girl=2 --pick-en kid_girl=3
   python make_presets.py finalize --en-from-ko         # 영어도 한국어 목소리로
+  python make_presets.py --device cpu design --only kid_boy --takes 5   # GPU 없이(후보 하나 30~60초)
+
+나이·성별이 설명대로 안 나올 때
+- 1.7B VoiceDesign 은 같은 설명이라도 시드에 따라 아이·노인 느낌이 크게 달라짐 → 후보를 여러 개 만들어 고름.
+  고른 후보의 시드는 PRESETS 의 seeds 에 적어 두면 다음에 design 해도 후보 1 로 같은 목소리가 나옴.
+- 할머니처럼 시드를 바꿔도 젊게만 나오면 age_fx 로 기준 녹음을 나이 든 쪽으로 다듬음(age_voice.py, finalize 때 적용).
 """
 import argparse
 import gc
@@ -34,7 +40,7 @@ import soundfile as sf
 import torch
 from qwen_tts import Qwen3TTSModel
 
-DEVICE = "cuda:0"
+DEVICE = "cuda:0"  # --device 로 바꿈
 DTYPE = torch.bfloat16
 WORK = Path("presets_work")
 OUT = Path("voices")
@@ -49,13 +55,16 @@ PREVIEW_TEXT = {
 
 # id: 파일·웹에서 쓰는 이름 / ko·en: 화면에 보일 이름 / instruct: 한국어판 목소리 설명(공식 예제처럼 영어)
 # instruct_en(없으면 자동): 영어판 목소리 설명 / text·text_en: 기준 녹음으로 읽힐 문장(5~8초 분량)
+# seeds(선택): 언어별로 골라 둔 디자인 시드(후보 1, 2 … 순서) / age_fx(선택): 기준 녹음 나이 보정(age_voice.py)
 PRESETS = [
     dict(id="kid_girl", ko="어린이 · 여자아이", en="Child, girl",
          instruct="Korean girl, about 8 years old, bright and cheerful, clear articulation, high pitch, lively pace",
          text="안녕! 나는 오늘 로봇이랑 같이 과학 실험을 할 거야. 정말 신난다!",
          text_en="Hi! Today I'm doing a science experiment with my robot. It's so exciting!"),
     dict(id="kid_boy", ko="어린이 · 남자아이", en="Child, boy",
-         instruct="Korean boy, about 9 years old, curious and energetic, slightly husky, clear pronunciation",
+         instruct="A little Korean boy, 8 years old, a real young child's voice before puberty, high-pitched but boyish, small and light timbre, playful, curious and excited",
+         instruct_en="A little American boy, 8 years old, a real young child's voice before puberty, high-pitched but boyish, small and light timbre, playful, curious and excited, native American English accent",
+         seeds={"ko": [77], "en": [11]},
          text="우와, 이 로봇 진짜 말을 하네? 나도 한번 만들어 보고 싶어!",
          text_en="Wow, this robot can really talk? I want to build one too!"),
     dict(id="teen_girl", ko="청소년 · 여학생", en="Teen, girl",
@@ -64,6 +73,7 @@ PRESETS = [
          text_en="Let me show you the robot our club built. It's way smarter than you'd think."),
     dict(id="teen_boy", ko="청소년 · 남학생", en="Teen, boy",
          instruct="Korean teenage boy, about 16 years old, relaxed and friendly, slightly low voice, casual but clear",
+         seeds={"en": [33]},
          text="이번 대회에 나가려고 친구들이랑 코딩을 계속 연습하고 있어요.",
          text_en="My friends and I keep practicing our coding for the competition."),
     dict(id="teacher_f", ko="선생님 · 여성", en="Teacher, female",
@@ -100,10 +110,15 @@ PRESETS = [
          text_en="Are you ready? The first team's robot is starting now!"),
     dict(id="grandma", ko="할머니", en="Grandmother",
          instruct="Korean grandmother in her 70s, warm and gentle, slightly slow, soft and affectionate storytelling voice",
+         instruct_en="An elderly American woman, about 80 years old, a clearly old and aged female voice, thin, slightly trembling and breathy, slow and gentle speech, warm loving grandmother, native American English accent",
+         seeds={"en": [22]},
+         age_fx={"ko": dict(f0=0.8, tremor=0.07, breath=0.45, warp=0.93, speed=0.85),
+                 "en": dict(f0=0.9, tremor=0.05, breath=0.35, warp=0.95, speed=0.9)},
          text="옛날 옛적에, 호랑이 담배 피우던 시절에 말이다. 할머니가 재미있는 이야기 하나 해 줄게.",
          text_en="Once upon a time, long, long ago. Let grandma tell you a fun story."),
     dict(id="grandpa", ko="할아버지", en="Grandfather",
          instruct="Korean grandfather in his 70s, calm and wise, slightly hoarse, slow and deliberate speech",
+         seeds={"ko": [11]},
          text="허허, 그래 그래. 천천히 하나씩 해 보면 다 할 수 있는 거란다.",
          text_en="Well, well. If you take it one step at a time, you can do anything."),
     dict(id="robot_friend", ko="친근한 로봇", en="Friendly robot",
@@ -133,7 +148,8 @@ def text_for(p, lang):
 def free(model):
     del model
     gc.collect()
-    torch.cuda.empty_cache()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def pick_presets(only):
@@ -166,6 +182,9 @@ def parse_picks(items, flag):
 
 
 def check_gpu():
+    if DEVICE == "cpu":
+        print(f"[cpu] torch {torch.__version__} · 느림(후보 하나 30~60초)")
+        return
     if not torch.cuda.is_available():
         raise SystemExit("CUDA GPU 를 찾지 못했습니다. torch 를 CUDA 판으로 다시 설치하세요.")
     print(f"[gpu] {torch.cuda.get_device_name(0)} · torch {torch.__version__}")
@@ -208,6 +227,22 @@ def write_takes_page():
     (WORK / "takes.html").write_text(page, encoding="utf-8")
 
 
+def seed_of(p, lang, k):
+    pinned = p.get("seeds", {}).get(lang, [])
+    return pinned[k - 1] if k <= len(pinned) else (1000 if lang == "ko" else 2000) + k
+
+
+def put_ref(src, dst, p, lang):
+    """고른 후보를 기준 녹음으로 복사. age_fx 가 있으면 나이 든 쪽으로 다듬어서 저장"""
+    fx = p.get("age_fx", {}).get(lang)
+    if not fx:
+        shutil.copyfile(src, dst)
+        return None
+    from age_voice import age_file  # pyworld 는 이때만 필요
+    age_file(src, dst, **fx)
+    return fx
+
+
 def design(presets, takes, langs):
     check_gpu()
     model = Qwen3TTSModel.from_pretrained(DESIGN_MODEL, device_map=DEVICE, dtype=DTYPE)
@@ -217,7 +252,7 @@ def design(presets, takes, langs):
         for lang in langs:
             (d / f"ref_{lang}.txt").write_text(text_for(p, lang), encoding="utf-8")
             for k in range(1, takes + 1):
-                torch.manual_seed((1000 if lang == "ko" else 2000) + k)  # 후보마다 다른 결과, 다시 돌리면 같은 결과
+                torch.manual_seed(seed_of(p, lang, k))  # 후보마다 다른 결과, 다시 돌리면 같은 결과
                 wavs, sr = model.generate_voice_design(
                     text=text_for(p, lang), language=LANG_NAME[lang], instruct=instruct_for(p, lang))
                 sf.write(d / f"{TAKE_PREFIX[lang]}{k}.wav", wavs[0], sr)
@@ -247,7 +282,7 @@ def finalize(presets, picks_ko, picks_en, en_from_ko):
         d.mkdir(parents=True, exist_ok=True)
 
         # 한국어: 고른 후보가 기준 녹음
-        shutil.copyfile(src_ko, d / "ref_ko.wav")
+        fx_ko = put_ref(src_ko, d / "ref_ko.wav", p, "ko")
         (d / "ref_ko.txt").write_text(p["text"], encoding="utf-8")
         prompt_ko = model.create_voice_clone_prompt(ref_audio=str(d / "ref_ko.wav"), ref_text=p["text"])
         wav, sr = clone(PREVIEW_TEXT["ko"], "ko", prompt_ko, 7)
@@ -256,8 +291,9 @@ def finalize(presets, picks_ko, picks_en, en_from_ko):
         # 영어: 따로 디자인한 원어민 후보(기본) 또는 한국어 목소리 복제
         k_en = picks_en.get(p["id"], 1)
         src_en = WORK / p["id"] / f"{TAKE_PREFIX['en']}{k_en}.wav"
+        fx_en = None
         if not en_from_ko and src_en.exists():
-            shutil.copyfile(src_en, d / "ref_en.wav")
+            fx_en = put_ref(src_en, d / "ref_en.wav", p, "en")
             en_source, en_take = "design", k_en
         else:
             if not en_from_ko:
@@ -274,6 +310,8 @@ def finalize(presets, picks_ko, picks_en, en_from_ko):
             "id": p["id"], "name": {"ko": p["ko"], "en": p["en"]},
             "instruct": {"ko": instruct_for(p, "ko"), "en": instruct_for(p, "en")},
             "take": {"ko": k_ko, "en": en_take}, "en_source": en_source,
+            "seed": {"ko": seed_of(p, "ko", k_ko), "en": seed_of(p, "en", en_take) if en_take else None},
+            **({"age_fx": {k: v for k, v in (("ko", fx_ko), ("en", fx_en)) if v}} if fx_ko or fx_en else {}),
             "refs": {"ko": {"audio": "ref_ko.wav", "text": p["text"]}, "en": {"audio": "ref_en.wav", "text": p["text_en"]}},
             "previews": {"ko": "preview_ko.wav", "en": "preview_en.wav"}, "preview_text": PREVIEW_TEXT,
             "design_model": DESIGN_MODEL, "clone_model": CLONE_MODEL,
@@ -295,16 +333,21 @@ def write_index():
         meta = json.loads(m.read_text(encoding="utf-8"))
         index.append({
             "id": meta["id"], "name": meta["name"], "instruct": meta["instruct"], "en_source": meta["en_source"],
-            "refs": {lang: {"audio": f"{meta['id']}/{r['audio']}", "text": r["text"]} for lang, r in meta["refs"].items()},
+            "refs": {lang: {"audio": f"{meta['id']}/{r['audio']}", "text": r["text"],
+                            **({"pack": pack} if (OUT / (pack := f"{meta['id']}/voice_{lang}.gguf")).exists() else {})}
+                     for lang, r in meta["refs"].items()},
             "previews": {lang: f"{meta['id']}/{f}" for lang, f in meta["previews"].items()},
         })
     (OUT / "index.json").write_text(json.dumps({"version": 3, "languages": ["ko", "en"], "voices": index},
                                                ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n완료: {OUT.resolve()} (목소리 {len(index)}개 × 한국어·영어)")
+    print("기준 녹음이 바뀐 목소리는 make_voice_packs.py --only <id> 로 보이스 팩을 다시 만드세요")
 
 
 def main():
+    global DEVICE, DTYPE
     ap = argparse.ArgumentParser(description="Qwen3-TTS 목소리 프리셋 만들기 (한국어·영어)")
+    ap.add_argument("--device", default="cuda:0", help="cuda:0(기본) 또는 cpu")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("design", help="1.7B VoiceDesign 으로 후보 만들기")
     a.add_argument("--only", default="", help="쉼표로 구분한 프리셋 id")
@@ -316,6 +359,8 @@ def main():
     b.add_argument("--pick-en", nargs="*", default=[], help="영어 id=후보번호 (예: kid_girl=3)")
     b.add_argument("--en-from-ko", action="store_true", help="영어도 한국어 목소리로(같은 사람, 억양이 섞일 수 있음)")
     args = ap.parse_args()
+    DEVICE = args.device
+    DTYPE = torch.float32 if DEVICE == "cpu" else torch.bfloat16
     presets = pick_presets(args.only)
     if args.cmd == "design":
         design(presets, max(1, args.takes), parse_langs(args.lang))

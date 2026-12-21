@@ -179,12 +179,16 @@ Mac 은 `Ctrl` 대신 `⌘`, `Alt` 대신 `⌥` 입니다.
 - **휴대폰**: Android 는 실험 기능으로 합성할 수 있습니다. 메모리를 약 2.6GB 쓰므로 RAM 8GB 이상 기기를 권장하고, 문장 하나에 1분 넘게 걸릴 수 있습니다. 메모리가 부족하면 페이지가 닫힙니다(다음에 열 때 알려 줌). iPhone·iPad 는 미리 듣기만 됩니다.
 - 시크릿 창처럼 저장이 막힌 브라우저에서는 매번 다시 받습니다.
 
-### 프리셋 만들기 (NVIDIA GPU)
+### 프리셋 만들기 (NVIDIA GPU, 또는 `--device cpu`)
 
 ```bash
 python tools/qwen3/make_presets.py design            # 프리셋마다 한국어·영어 후보 3개씩
 python tools/qwen3/make_presets.py finalize          # 고른 후보로 voices/ 만들기
+python tools/qwen3/make_presets.py --device cpu design --only kid_boy --takes 5   # GPU 없이(후보 하나 30~60초)
 ```
+
+- 1.7B VoiceDesign 은 같은 설명이라도 시드에 따라 아이·노인 느낌이 크게 달라집니다. 후보를 여러 개 만들어 듣고 고른 뒤, 그 시드를 `PRESETS` 의 `seeds` 에 적어 두면 다시 만들어도 같은 목소리가 후보 1 로 나옵니다.
+- 시드를 바꿔도 젊게만 나오는 목소리(할머니)는 `age_fx` 로 기준 녹음을 나이 든 쪽으로 다듬습니다(`tools/qwen3/age_voice.py`, WORLD 보코더: 음높이·떨림·숨소리·공명·속도, `pip install pyworld`). 0.6B 복제가 기준 녹음의 특징을 따라가므로 합성 결과에도 이어집니다.
 
 만들어진 `voices/` 를 `qwen/voices/` 에 넣은 뒤 보이스 팩을 만들면 사이트 목록에 나타나고, 브라우저 엔진이 그 목소리로 읽습니다.
 

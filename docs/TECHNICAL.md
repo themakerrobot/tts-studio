@@ -21,7 +21,7 @@
 | `qwen.html`, `qwen.js`, `qwen.css`, `qwen-debug.js` | Qwen3 화면(음성 합성 / 보이스 디자인). 엔진은 GPU 서버 연결 → 브라우저 엔진 순서 |
 | `qwen/voices/` | 목소리 프리셋 `index.json` 과 `<id>/ref_{ko,en}.wav·txt`, `preview_{ko,en}.wav` |
 | `qwen/engine/` | 브라우저 엔진. `manifest.json`(진입 파일·모델), `qwen3.js`(화면 쪽 창구·글 나누기·24kHz 변환), `worker.js`, `libwhisper.js/.wasm`(CrispASR 빌드) |
-| `tools/qwen3/` | `make_presets.py`(프리셋 만들기), `server.py`(GPU 서버, FastAPI) |
+| `tools/qwen3/` | `make_presets.py`(프리셋 만들기), `age_voice.py`(기준 녹음 나이 보정), `server.py`(GPU 서버, FastAPI) |
 | `licenses/` | 모델·코드·런타임 라이선스 원문 |
 
 ## 엔진
@@ -108,6 +108,7 @@
 - 모델: Hugging Face `cstr/qwen3-tts-0.6b-base-GGUF` 의 `q4_k`(533MB, 기본) 또는 `q8_0`(986MB) + `cstr/qwen3-tts-tokenizer-12hz-GGUF`(358MB). Cache Storage `tts-studio-qwen3` 에 보관.
 - 목소리: 프리셋마다 미리 계산한 보이스 팩 `voice_{lang}.gguf`(화자 임베딩 1024 + 기준 코드 T×16, 7~13KB)를 읽기만 함. 팩이 없거나 내 목소리면 기준 녹음(WAV)을 그 자리에서 계산(`ttsSetVoiceAsync`, 3~4초).
   팩 만들기: `tools/qwen3/bake_voice.cpp`(CrispASR C API, 브라우저 엔진과 같은 C++ 계산)로 값을 뽑고 `tools/qwen3/make_voice_packs.py` 가 GGUF 로 묶음. 같은 시드에서 WAV 로 넣은 것과 결과가 같음. 파이썬 qwen-tts 로 계산한 값은 조금 달라 문장에 따라 결과가 바뀌어 쓰지 않음.
+- 프리셋 나이·성별: 0.6B 복제는 기준 녹음의 나이·성별 느낌을 그대로 따라감(기준 녹음과 미리 듣기의 추정치가 거의 같음). 설명대로 안 들리면 원인은 1.7B VoiceDesign 단계이며, 같은 설명에서도 시드에 따라 크게 달라짐. 그래서 후보를 여러 개 만들어 고르고(`seeds`), 할머니처럼 시드로 안 되는 목소리는 기준 녹음을 WORLD 로 다듬음(`age_fx`: 음높이 0.8~0.9배, 5.5Hz 떨림, 숨소리, 공명 0.93~0.95배, 속도 0.85~0.9배). 바꾼 목소리: 남자아이(한·영), 할아버지(한), 할머니(한·영), 남학생(영).
 - 글은 40자 안팎으로 나눠 차례로 합성하고 0.25초 쉼으로 이음(긴 조각은 코덱 메모리가 넘침).
 - 끝맺음 실패(폭주): 모델이 확률적으로 말을 끝내지 못할 때가 있음(같은 문장·목소리·시드면 늘 같음, WAV·팩 모두). 엔진 기본 상한은 240프레임(19.2초)이고, 그 긴 소리를 복원하다 WASM 메모리(4GB)가 넘쳐 `GGML_ASSERT(rc == 0)`(스레드 생성 실패)로 죽음.
   - 프레임 상한: 조각마다 `min(200, 글자 수 × 4 + 30)`(정상은 글자당 1.3~3프레임) → 폭주해도 짧게 끊김

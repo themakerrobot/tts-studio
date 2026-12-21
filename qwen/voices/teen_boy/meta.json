@@ -13,6 +13,10 @@
   "en": 1
  },
  "en_source": "design",
+ "seed": {
+  "ko": 1001,
+  "en": 33
+ },
  "refs": {
   "ko": {
    "audio": "ref_ko.wav",

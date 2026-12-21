@@ -474,7 +474,7 @@ el.qMake.onclick = async () => {
       const inst = await browserInstance(signal);
       making.step = t('q.br.prep');
       // 보이스 팩(미리 계산한 목소리)이 있으면 그것을, 없으면 기준 녹음을 받음
-      const refPack = ref.pack ? await (await fetch(voicesBase + ref.pack)).arrayBuffer() : null;
+      const refPack = ref.pack ? await (await fetch(voicesBase + ref.pack, { cache: 'no-cache' })).arrayBuffer() : null;
       const refAudio = refPack ? null : await (await fetch(voicesBase + ref.audio)).arrayBuffer();
       dbg.log(`voice source ${refPack ? `pack ${ref.pack} ${refPack.byteLength}B` : `wav ${ref.audio}`}`);
       const { pcm, sampleRate } = await inst.synthesize({
