@@ -1,6 +1,6 @@
 // Qwen3-TTS 0.6B 브라우저 엔진 (화면 쪽). 실제 계산은 worker.js(CrispASR WASM)가 함.
 // qwen.js 와의 약속:
-//   createQwen3({ base, model, urls?, maxThreads?, onProgress, onLog? }) → { load(), synthesize(...), dispose(), dead }
+//   createQwen3({ base, model, urls?, maxThreads?, gpu?, onProgress, onLog? }) → { load(), synthesize(...), dispose(), dead }
 //   synthesize({ text, language, refAudio, refText, refPack?, voiceKey, signal, onPart }) → { pcm: Float32Array, sampleRate }
 //     refPack(보이스 팩 GGUF ArrayBuffer)이 있으면 refAudio 대신 그것을 씀
 //     urls: 시험용으로 모델 주소를 바꿀 때
@@ -111,7 +111,7 @@ function engineError(msg) {
   return e;
 }
 
-export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = MAX_THREADS, onProgress = () => {}, onLog = () => {} }) {
+export async function createQwen3({ base, model = 'q4', urls = null, maxThreads = MAX_THREADS, gpu = false, onProgress = () => {}, onLog = () => {} }) {
   const threads = Math.max(2, Math.min(maxThreads, (navigator.hardwareConcurrency || 4) - 1));
   const api = { dead: false, threads };
   let cur = null; // 지금 쓰는 워커
@@ -119,7 +119,7 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
 
   // 워커 하나를 띄움. 죽거나 멈추면 그 워커에 걸린 일을 모두 실패로 돌리고 버림(다음 요청 때 새로 띄움)
   function startWorker() {
-    const worker = new Worker(new URL('worker.js', base));
+    const worker = new Worker(new URL(gpu ? 'worker.js?gpu=1' : 'worker.js', base)); // gpu: WebGPU 실험 빌드
     const st = { worker, jobs: new Map(), seq: 0, heard: Date.now(), dead: false, loaded: null, n: ++spawned };
     const kill = (msg) => {
       if (st.dead) return;

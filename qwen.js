@@ -661,8 +661,13 @@ async function probeBrowserEngine() {
     const base = new URL(ENGINE_URL, location.href).href;
     const mod = await import(new URL(manifest.entry, base).href);
     const model = manifest.model || 'q4';
+    // 실험: 주소에 ?gpu=1 을 붙이면 그래픽카드(WebGPU)로 계산하는 엔진을 씀. JSPI(WebAssembly.Suspending)와 WebGPU 가 있어야 함
+    // GPU 가 shader-f16 을 지원하지 않으면 엔진이 알아서 CPU 로 계산함(기록의 qwen3_tts: backend= 줄로 확인)
+    const jspi = typeof WebAssembly.Suspending === 'function';
+    const gpu = /[?&]gpu=1\b/.test(location.search) && jspi && !!navigator.gpu;
+    if (/[?&]gpu=1\b/.test(location.search)) dbg.log(`gpu engine ${gpu ? 'on' : 'off'} (jspi ${jspi} · webgpu ${!!navigator.gpu})`, true);
     browserEngine = {
-      kind: 'browser', mod, base, model, inst: null,
+      kind: 'browser', mod, base, model, gpu, inst: null,
       cached: await mod.isCached(model),
       mb: Math.round((mod.MODELS[model].bytes + mod.MODELS.codec.bytes) / 1e6),
     };
@@ -681,7 +686,7 @@ async function browserInstance(signal) {
   if (be.inst?.dead) { be.inst.dispose(); be.inst = null; } // 버린 엔진은 새로 만듦(멈춘 워커는 엔진 안에서 다시 띄움)
   if (!be.inst) {
     be.inst = await be.mod.createQwen3({
-      base: be.base, model: be.model,
+      base: be.base, model: be.model, gpu: be.gpu,
       onLog: (msg) => dbg.log(msg),
       onProgress: (p) => {
         const mb = (n) => Math.round(n / 1e6);

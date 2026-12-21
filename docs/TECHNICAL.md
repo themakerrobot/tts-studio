@@ -102,6 +102,15 @@
   ./build-wasm.sh --proxy-to-pthread -- "-DCMAKE_CXX_FLAGS=-msimd128 -include cstdlib"
   # 결과 libwhisper.js, libwhisper.wasm → qwen/engine/
   ```
+- WebGPU 실험 빌드(`?gpu=1` 일 때만, `qwen/engine/gpu/`): 그래픽카드로 계산. 크롬 137 이상(JSPI + WebGPU)이 필요하고, GPU 가 `shader-f16` 을 지원하지 않으면 엔진이 스스로 CPU 로 계산함.
+  ```
+  git apply tools/qwen3/crispasr-qwen3.patch tools/qwen3/crispasr-webgpu.patch
+  ./build-wasm.sh --proxy-to-pthread -- "-DCMAKE_CXX_FLAGS=-msimd128 -include cstdlib -fwasm-exceptions" \
+    "-DCMAKE_C_FLAGS=-msimd128 -fwasm-exceptions" -DGGML_WEBGPU=ON -DGGML_WEBGPU_JSPI=ON
+  # 결과 → qwen/engine/gpu/ (Emscripten 7.0.5 내장 emdawnwebgpu 포트)
+  ```
+  - 패치: GPU 응답을 기다리려면 계산이 JSPI 로 멈출 수 있는 곳(계산 스레드 main)에서 돌아야 함 → main 이 작업 줄을 직접 꺼내 실행(원래는 메시지 처리기에서 실행돼 `SuspendError`). 예외는 WASM 방식으로 통일. 기록에 `ggml_webgpu: adapter= shader-f16=`, `qwen3_tts: backend=` 를 남김
+  - 확인한 것: 소프트웨어 GPU(SwiftShader, f16 없음)에서 CPU 로 넘어가 합성됨, 기본 화면은 그대로. 실제 그래픽카드에서의 속도·정확성은 확인 필요
   패치 두 가지:
   - `sessionSetMaxNewTokens(n)` 이 qwen3 의 디코드 프레임 상한(`max_codec_steps`)도 바꾸게 함(원본은 qwen3 에 안 먹음)
   - `ttsSetVoiceAsync(path, refText, cb)`: 목소리 넣기를 계산 스레드에서 비동기로. 원래 `ttsSetVoice` 는 워커 주 스레드를 막은 채 기준 녹음(WAV)의 화자·코덱 인코더를 돌리며 계산 스레드를 새로 띄우려다 기기에 따라 멈췄음(스레드 6에서 재현 → 패치 후 3초 안팎)

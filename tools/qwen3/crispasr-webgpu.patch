@@ -1,0 +1,116 @@
+diff --git a/bindings/javascript/CMakeLists.txt b/bindings/javascript/CMakeLists.txt
+index efd7102..ae87be1 100755
+--- a/bindings/javascript/CMakeLists.txt
++++ b/bindings/javascript/CMakeLists.txt
+@@ -90,7 +90,11 @@ endif()
+ 
+ # Adapter validation throws must unwind owned scratch buffers. Keep the opt-in
+ # C2PA native-EH mode; otherwise enable JS exception handling for this adapter.
+-if (NOT CRISPASR_C2PA_ENABLED)
++if (GGML_WEBGPU)
++    target_compile_options(${TARGET} PRIVATE -fwasm-exceptions)
++    target_compile_definitions(${TARGET} PRIVATE CRISPASR_WASM_JSPI_LOOP)
++    target_link_options(${TARGET} PRIVATE -fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sEXCEPTION_STACK_TRACES=1)
++elseif (NOT CRISPASR_C2PA_ENABLED)
+     target_compile_options(${TARGET} PRIVATE -fexceptions)
+     target_link_options(${TARGET} PRIVATE -fexceptions -sDISABLE_EXCEPTION_CATCHING=0)
+ endif()
+diff --git a/bindings/javascript/emscripten.cpp b/bindings/javascript/emscripten.cpp
+index 8b051f3..c34f0d3 100644
+--- a/bindings/javascript/emscripten.cpp
++++ b/bindings/javascript/emscripten.cpp
+@@ -66,6 +66,39 @@ struct whisper_context* g_context;
+ // so it can process the proxying queue. In a non-proxy threaded build this runs on
+ // the servicer itself, so ttsSynthesizeAsync would still block there — the async
+ // path is only correct with PROXY_TO_PTHREAD (that's the whole point).
++#ifdef CRISPASR_WASM_JSPI_LOOP
++// WebGPU(JSPI) build: compute work must run inside main's (promising) stack so it can
++// suspend while waiting for the GPU. Work is queued here and pulled by main itself.
++#include <deque>
++#include <functional>
++#include <mutex>
++static std::mutex g_jspi_mu;
++static std::deque<std::function<void()>> g_jspi_q;
++static bool binding_jspi_post(std::function<void()> fn) {
++    std::lock_guard<std::mutex> lock(g_jspi_mu);
++    g_jspi_q.push_back(std::move(fn));
++    return true;
++}
++int main() {
++    g_compute_thread = pthread_self();
++    g_compute_thread_set = true;
++    for (;;) {
++        std::function<void()> fn;
++        {
++            std::lock_guard<std::mutex> lock(g_jspi_mu);
++            if (!g_jspi_q.empty()) {
++                fn = std::move(g_jspi_q.front());
++                g_jspi_q.pop_front();
++            }
++        }
++        if (fn)
++            fn();
++        else
++            emscripten_sleep(2);
++    }
++    return 0;
++}
++#else
+ int main() {
+     g_compute_thread = pthread_self();
+     g_compute_thread_set = true;
+@@ -73,6 +106,7 @@ int main() {
+     return 0;
+ }
+ #endif
++#endif
+ 
+ #include "session_dispatch.h"
+ #include "session_async_options.h"
+diff --git a/bindings/javascript/session_dispatch.h b/bindings/javascript/session_dispatch.h
+index e3dc2ad..b958120 100644
+--- a/bindings/javascript/session_dispatch.h
++++ b/bindings/javascript/session_dispatch.h
+@@ -109,7 +109,11 @@ static void browser_dispatch(std::function<T()> work, std::function<emscripten::
+             throw std::runtime_error("Browser compute is busy");
+         job->owns_busy = true;
+         try {
++            #ifdef CRISPASR_WASM_JSPI_LOOP
++            if (!binding_jspi_post([state, work = std::move(work)]() {
++#else
+             if (!g_proxy_queue.proxyAsync(g_compute_thread, [state, work = std::move(work)]() {
++#endif
+                     try {
+                         state->value = work();
+                     } catch (const std::exception& e) {
+--- a/src/qwen3_tts.cpp
++++ b/src/qwen3_tts.cpp
+@@ -6182,6 +6182,7 @@
+         c->backend = c->backend_cpu;
+     }
+     qwen3_tts_route_off_vulkan(c, params.verbosity);
++    fprintf(stderr, "qwen3_tts: backend=%s\n", ggml_backend_name(c->backend));
+ 
+     if (!load_codec(c, codec_path)) {
+         fprintf(stderr, "qwen3_tts: codec-only init: failed to load codec\n");
+@@ -6322,6 +6323,7 @@
+         c->backend = c->backend_cpu;
+     }
+     qwen3_tts_route_off_vulkan(c, params.verbosity);
++    fprintf(stderr, "qwen3_tts: backend=%s\n", ggml_backend_name(c->backend));
+ 
+     core_gguf::WeightLoad wl;
+     if (!core_gguf::load_weights_fit(path_model, c->backend, c->backend_cpu, "qwen3_tts", wl)) {
+diff --git a/ggml/src/ggml-webgpu/ggml-webgpu.cpp b/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+index 48991a69..d7f0b881 100644
+--- a/ggml/src/ggml-webgpu/ggml-webgpu.cpp
++++ b/ggml/src/ggml-webgpu/ggml-webgpu.cpp
+@@ -5549,6 +5549,8 @@ ggml_backend_reg_t ggml_backend_webgpu_reg() {
+     ) {
+         ctx->device_count = 1;
+     }
++    fprintf(stderr, "ggml_webgpu: adapter=%s shader-f16=%s\n", adapter != nullptr ? "yes" : "no",
++            (adapter != nullptr && adapter.HasFeature(wgpu::FeatureName::ShaderF16)) ? "yes" : "no");
+ 
+     return &reg;
+ }

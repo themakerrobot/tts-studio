@@ -2,6 +2,7 @@
 // CrispASR 예제(examples/wasm-tts/tts-worker.js)의 두 규칙을 그대로 따름(어기면 멈춤):
 //   1) pthread 워커(self.name === 'em-pthread')는 importScripts(loader) 만 함
 //   2) 모듈은 최상위에서 만들고, onmessage 안에서 처음 만들지 않음
+// 주소: worker.js(CPU) 또는 worker.js?gpu=1(WebGPU 실험 빌드, gpu/libwhisper.*)
 // 받는 메시지: { id, type: 'load', urls: { model, codec }, sizes: { model, codec }, threads }
 //             { id, type: 'voice', key, pack: ArrayBuffer }        (보이스 팩 GGUF: 미리 계산한 목소리. 계산 없이 읽기만 함)
 //             { id, type: 'voice', key, wav: ArrayBuffer, text }   (기준 녹음: 그 자리에서 계산. 내 목소리 녹음도 이 길)
@@ -18,7 +19,9 @@
 //   - 엔진이 가중치를 자기 메모리로 읽은 뒤 가상 파일을 지워 버퍼를 놓음
 //   - 모델을 열고 지운 다음에 코덱을 받음(두 파일이 동시에 메모리에 있지 않게)
 'use strict';
-const LOADER = './libwhisper.js';
+// 실험: worker.js?gpu=1 이면 WebGPU 빌드(gpu/)를 씀. 계산 스레드 워커도 같은 주소로 뜨므로 같은 빌드를 읽음
+const GPU = /[?&]gpu=1\b/.test(self.location.search);
+const LOADER = GPU ? './gpu/libwhisper.js' : './libwhisper.js';
 const MODEL_CACHE = 'tts-studio-qwen3';
 const MODEL_PATH = '/models/qwen3-tts-12hz-0.6b-base.gguf';
 const CODEC_PATH = '/models/qwen3-tts-tokenizer-12hz.gguf';
@@ -58,7 +61,7 @@ function main() {
   self.addEventListener('unhandledrejection', (e) => log(`worker unhandled: ${e.reason?.message || e.reason}`));
   const tStart = Date.now();
   const ready = Promise.race([
-    whisper_factory({ print: log, printErr: log }).then((m) => { M = m; log(`wasm ready ${Date.now() - tStart}ms`); }),
+    whisper_factory({ print: log, printErr: log, locateFile: (f, dir) => dir + (GPU ? 'gpu/' : '') + f }).then((m) => { M = m; log(`wasm ready ${Date.now() - tStart}ms`); }),
     new Promise((_, rej) => setTimeout(() => rej(new Error(`engine start timeout (${START_TIMEOUT_MS / 1000}s)`)), START_TIMEOUT_MS)),
   ]);
   ready.catch((e) => log(`wasm start failed: ${e?.message || e}`));
@@ -205,5 +208,5 @@ function main() {
       }
     });
   };
-  log('worker started');
+  log(`worker started${GPU ? ' (webgpu build)' : ''}`);
 }
