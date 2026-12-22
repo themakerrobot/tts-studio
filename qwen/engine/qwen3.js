@@ -1,7 +1,8 @@
 // Qwen3-TTS 0.6B 브라우저 엔진 (화면 쪽). 실제 계산은 worker.js(CrispASR WASM)가 함.
 // qwen.js 와의 약속:
 //   createQwen3({ base, model, urls?, maxThreads?, gpu?, onProgress, onLog? }) → { load(), synthesize(...), dispose(), dead }
-//   synthesize({ text, language, refAudio, refText, refPack?, voiceKey, signal, onPart }) → { pcm: Float32Array, sampleRate }
+//   synthesize({ text, language, refAudio, refText, refPack?, voiceKey, signal, onStart?, onPart, onPartDone?, seeds?, whole? }) → { pcm: Float32Array, sampleRate }
+//     onStart(parts) 나눈 조각 글 · onPart(i, n) i번째 시작 · onPartDone(i, n, pcm, ms) i번째 끝 · seeds 시도할 시드 · whole 나누지 않고 한 조각으로
 //     refPack(보이스 팩 GGUF ArrayBuffer)이 있으면 refAudio 대신 그것을 씀
 //     urls: 시험용으로 모델 주소를 바꿀 때
 // 긴 글은 문장으로 나눠 하나씩 읽고 사이에 짧은 쉼을 넣음(멈추기는 문장 사이에서 됨)
@@ -63,7 +64,7 @@ export function splitText(text) {
   const parts = text.split(/(?<=[.!?。！？…])\s+|\n+/).map((s) => s.trim()).filter(Boolean).flatMap(cutLong);
   const out = [];
   for (const p of parts) {
-    if (out.length && out[out.length - 1].length + p.length < 36) out[out.length - 1] += ` ${p}`;
+    if (out.length && out[out.length - 1].length + p.length < MAX_PART) out[out.length - 1] += ` ${p}`;
     else out.push(p);
   }
   return out.length ? out : [text.trim()];
@@ -102,6 +103,26 @@ export async function isCached(model = 'q4') {
     const c = await caches.open(CACHE_NAME);
     return !!(await c.match(MODELS[model].model)) && !!(await c.match(MODELS.codec.url));
   } catch (_) { return false; }
+}
+
+// 새로 받아야 하는 양(바이트)과, 예전에 쓰던 다른 모델이 남아 있는지(모델을 바꾼 뒤 안내에 씀)
+export async function cacheInfo(model = 'q4') {
+  let need = MODELS[model].bytes + MODELS.codec.bytes, old = false;
+  try {
+    const c = await caches.open(CACHE_NAME);
+    if (await c.match(MODELS[model].model)) need -= MODELS[model].bytes;
+    if (await c.match(MODELS.codec.url)) need -= MODELS.codec.bytes;
+    for (const [k, v] of Object.entries(MODELS)) if (k !== model && k !== 'codec' && await c.match(v.model)) old = true;
+  } catch (_) { /* 저장소 못 씀 */ }
+  return { need, old };
+}
+// 조각 소리를 짧은 쉼으로 이음
+export function joinParts(chunks) {
+  const gap = Math.round(SAMPLE_RATE * GAP_SEC);
+  const pcm = new Float32Array(chunks.reduce((n, c) => n + c.length, 0) + gap * Math.max(0, chunks.length - 1));
+  let o = 0;
+  chunks.forEach((c, i) => { if (i) o += gap; pcm.set(c, o); o += c.length; });
+  return pcm;
 }
 
 // 기기에 받아 둔 다른 모델 파일을 지움(PC 를 q4 → q8 로 바꾼 뒤 남은 533MB 등). 지운 개수를 돌려줌
@@ -195,7 +216,7 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
       if (api.dead) return Promise.reject(engineError('engine crashed'));
       return loadOn(worker());
     },
-    async synthesize({ text, language, refAudio, refText, refPack = null, voiceKey, signal, onPart = () => {} }) {
+    async synthesize({ text, language, refAudio, refText, refPack = null, voiceKey, signal, seeds = SEEDS, whole = false, onStart = () => {}, onPart = () => {}, onPartDone = () => {} }) {
       const lang = LANG_ISO[language] || 'ko';
       // 목소리 자료는 한 번만 준비(워커로 넘길 때마다 복사본을 넘김: 넘기면 원본이 비므로)
       const wav = refPack ? null : await toWav24k(refAudio);
@@ -214,23 +235,24 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
         return st;
       };
 
-      const parts = splitText(text);
+      const parts = whole ? [text.trim()] : splitText(text);
+      onStart(parts);
       onLog(`synthesize ${language} ${text.length} chars → ${parts.length} parts, threads ${threads}`);
       const chunks = [];
       let restarts = 0;
       for (let i = 0; i < parts.length; i++) {
         const cap = frameCap(parts[i]);
         let best = null;
-        for (let a = 0; a < SEEDS.length && !best?.ok; a++) {
+        for (let a = 0; a < seeds.length && !best?.ok; a++) {
           if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
           onPart(i + 1, parts.length);
           try {
             const st = await ready();
-            const r = await st.call('synth', { text: parts[i], lang, seed: SEEDS[a], maxFrames: cap });
+            const r = await st.call('synth', { text: parts[i], lang, seed: seeds[a], maxFrames: cap });
             const sec = r.pcm.length / SAMPLE_RATE;
             const frames = Math.round(r.pcm.length / FRAME);
             r.ok = frames < cap - 1;
-            onLog(`part ${i + 1}/${parts.length} "${parts[i].slice(0, 24)}" seed ${SEEDS[a]} → ${sec.toFixed(2)}s audio (${frames}/${cap} frames) in ${(r.ms / 1000).toFixed(1)}s (x${(r.ms / 1000 / sec).toFixed(1)})${r.ok ? '' : ' RUNAWAY'}`);
+            onLog(`part ${i + 1}/${parts.length} "${parts[i].slice(0, 24)}" seed ${seeds[a]} → ${sec.toFixed(2)}s audio (${frames}/${cap} frames) in ${(r.ms / 1000).toFixed(1)}s (x${(r.ms / 1000 / sec).toFixed(1)})${r.ok ? '' : ' RUNAWAY'}`);
             if (!best || r.ok) best = r;
           } catch (e) {
             if (!e?.engine || restarts >= MAX_RESTARTS) throw e;
@@ -241,13 +263,10 @@ export async function createQwen3({ base, model = 'q4', urls = null, maxThreads 
         if (!best) throw engineError('engine crashed');
         if (!best.ok) onLog(`part ${i + 1}: every seed hit the frame cap, keeping the cut-off audio`);
         chunks.push(best.pcm);
+        onPartDone(i + 1, parts.length, best.pcm, best.ms);
       }
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-      const gap = Math.round(SAMPLE_RATE * GAP_SEC);
-      const pcm = new Float32Array(chunks.reduce((n, c) => n + c.length, 0) + gap * (chunks.length - 1));
-      let o = 0;
-      chunks.forEach((c, i) => { if (i) o += gap; pcm.set(c, o); o += c.length; });
-      return { pcm, sampleRate: SAMPLE_RATE };
+      return { pcm: joinParts(chunks), sampleRate: SAMPLE_RATE };
     },
     dispose() {
       api.dead = true;

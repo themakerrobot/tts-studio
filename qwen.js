@@ -4,7 +4,7 @@
 //      https 사이트에서는 http://localhost(SSH 터널)만 연결 가능(혼합 콘텐츠 차단 예외)
 //   2) 브라우저 엔진(PC, Android 휴대폰은 실험): qwen/engine/ (CrispASR WASM + Qwen3-TTS 0.6B GGUF). 모델은 처음 만들 때 한 번 받아 기기에 보관.
 //      manifest.json 의 entry 모듈 약속: createQwen3({ base, model, onProgress }) →
-//        { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal, onPart }) → { pcm, sampleRate } }
+//        { load(), synthesize({ text, language, refAudio, refText, voiceKey, signal, onStart, onPart, onPartDone }) → { pcm, sampleRate } }
 //      보이스 디자인(1.7B)은 브라우저에서 돌리기에 커서 서버에서만 씀
 // 목소리 목록(서버 연결 전): qwen/voices/index.json (tools/qwen3/make_presets.py finalize 결과를 올린 것)
 // 내 목소리: 마이크로 녹음해 이 기기(IndexedDB)에만 저장한 목소리(qwen-my.js). 목록 맨 앞에 붙음
@@ -41,8 +41,8 @@ const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
 const el = Object.fromEntries(['engine', 'uiBtn', 'themeBtn', 'tabSynth', 'tabDesign', 'panelSynth', 'panelDesign', 'enNote',
   'pendingNote', 'voiceGrid', 'selName', 'qText', 'qCount', 'qExample', 'qMake', 'qMakeLabel', 'qMakeNote', 'qResult', 'qAudio',
-  'qSave', 'dInstruct', 'dChips', 'dText', 'dMake', 'dMakeLabel', 'dMakeNote', 'dResult', 'dAudio', 'dSave',
-  'srvCard', 'srvUrl', 'srvBtn', 'srvMsg', 'toast', 'myAdd'].map((id) => [id, $(id)]));
+  'qSave', 'qProg', 'qPartsBox', 'qParts', 'dInstruct', 'dChips', 'dText', 'dMake', 'dMakeLabel', 'dMakeNote', 'dResult', 'dAudio', 'dSave',
+  'srvCard', 'srvSum', 'srvUrl', 'srvBtn', 'srvMsg', 'toast', 'myAdd'].map((id) => [id, $(id)]));
 
 /* ================= 상태 ================= */
 const saved = store.get(STATE_KEY, {});
@@ -63,7 +63,8 @@ let engine = null;            // { kind: 'server' | 'browser', ... }
 let browserEngine = null;     // 브라우저 엔진 정보(서버를 끊었을 때 되돌아갈 곳)
 let engineState = 'checking'; // checking | off | mobile | lowmem | loading | ready | error
 let maxChars = 300;
-let making = null;            // { ctl, kind: 'synth' | 'design', t0, step }
+let making = null;            // { ctl, kind: 'synth' | 'design', t0, step, dl?, job? } (dl: 모델 받기 진행, job: 문장별 진행)
+let take = null;              // 브라우저 엔진 결과 { v, lang, parts: [{ text, pcm, url, tries }], now } (문장별 듣기·다시 만들기)
 let tick = 0;
 const results = { synth: null, design: null }; // { url, name }
 const persist = () => store.set(STATE_KEY, {
@@ -109,6 +110,7 @@ function setTab(tab) {
   }
   el.panelSynth.hidden = tab !== 'synth';
   el.panelDesign.hidden = tab !== 'design';
+  if (tab === 'design' && engine?.kind !== 'server') el.srvCard.open = true; // 보이스 디자인은 서버가 있어야 됨
   if (location.hash.slice(1) !== tab) history.replaceState(null, '', `#${tab}`);
   persist();
 }
@@ -178,10 +180,10 @@ previewAudio.crossOrigin = 'anonymous';
 let previewing = '';
 previewAudio.onended = previewAudio.onpause = () => { if (previewAudio.ended || previewAudio.paused) { previewing = ''; markPreview(); } };
 previewAudio.onerror = () => { if (previewing) { previewing = ''; markPreview(); toast(t('q.previewFail'), true); } };
-function stopPreview() { if (previewing) { previewing = ''; previewAudio.pause(); markPreview(); } }
+function stopPreview() { stopPart(); if (previewing) { previewing = ''; previewAudio.pause(); markPreview(); } }
 function playPreview(v) {
   if (previewing === v.id) { stopPreview(); return; }
-  el.qAudio.pause(); el.dAudio.pause();
+  stopPart(); el.qAudio.pause(); el.dAudio.pause();
   previewing = v.id;
   previewAudio.src = v.my ? v.previews[state.lang] : voicesBase + v.previews[state.lang];
   previewAudio.play().catch(() => { previewing = ''; markPreview(); });
@@ -203,7 +205,18 @@ function selectVoice(id, focus = false) {
     if (on && focus) c.focus();
   }
   renderCompose(); persist();
+  // 좁은 화면에서 '목소리 바꾸기'로 내려왔으면 고른 뒤 글 쓰는 곳으로 되돌아감
+  if (jumped && !focus) { jumped = false; el.qMake.closest('.q-card').scrollIntoView({ behavior: smooth(), block: 'start' }); }
 }
+let jumped = false;
+const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+el.selName.onclick = () => {
+  const c = el.voiceGrid.querySelector('.q-voice[aria-checked="true"]');
+  if (!c) return;
+  jumped = matchMedia('(max-width: 899px)').matches;
+  c.scrollIntoView({ behavior: smooth(), block: 'center' });
+  c.focus({ preventScroll: true });
+};
 
 function renderVoices() {
   el.voiceGrid.textContent = '';
@@ -251,7 +264,7 @@ function renderVoices() {
     pv.title = t('q.preview', { name: nameOf(v) });
     pv.setAttribute('aria-label', pv.title);
     pv.innerHTML = '<svg class="ic"><use href="#i-speaker"/></svg>';
-    pv.onclick = (e) => { e.stopPropagation(); selectVoice(v.id); playPreview(v); };
+    pv.onclick = (e) => { e.stopPropagation(); const j = jumped; jumped = false; selectVoice(v.id); jumped = j; playPreview(v); }; // 미리 듣기로는 되돌아가지 않음
     const txt = document.createElement('span');
     txt.className = 'q-vtxt';
     const b = document.createElement('b'); b.textContent = cat;
@@ -353,7 +366,49 @@ function startMaking(kind) {
 }
 function endMaking() {
   making = null; clearInterval(tick);
-  renderEngine(); renderDesign();
+  document.title = pageTitle;
+  renderEngine(); renderDesign(); renderParts();
+}
+const pageTitle = document.title;
+const fmtSize = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)}GB` : `${Math.round(bytes / 1e6)}MB`);
+const fmtTime = (sec) => {
+  const s = Math.max(5, Math.ceil(sec / 5) * 5); // 어림값이라 5초 단위로
+  return s < 60 ? t('q.sec', { s }) : t('q.min', { m: Math.floor(s / 60), s: s % 60 });
+};
+// 이 기기의 합성 속도(글자당 초). 문장을 하나 만들 때마다 고쳐서 남은 시간을 어림함. 짧은 문장도 기본 시간이 있어 8글자를 더해 셈
+const RATE_KEY = 'tts-studio:qwen-rate';
+const weight = (text) => [...text].length + 8;
+const rateOf = () => store.get(RATE_KEY, {})[engine?.model] || 0;
+function learnRate(text, ms) {
+  const now = ms / 1000 / weight(text), old = rateOf();
+  store.set(RATE_KEY, { ...store.get(RATE_KEY, {}), [engine.model]: old ? old * 0.6 + now * 0.4 : now });
+}
+// 지금 진행 상황 → { pct: 0~100 또는 null(모름), left: 남은 초 또는 0(모름) }
+function progress() {
+  const { dl, job } = making;
+  if (job) {
+    const rate = rateOf(), all = job.parts.reduce((n, x) => n + weight(x), 0);
+    const w = weight(job.parts[job.i] || '');
+    const cur = Math.min(0.95, (performance.now() - job.t0) / 1000 / ((rate || 0.9) * w));
+    const done = job.parts.slice(0, job.i).reduce((n, x) => n + weight(x), 0) + cur * w;
+    return { pct: (done / all) * 100, left: rate ? rate * (all - done) : 0 };
+  }
+  if (dl) {
+    const sec = (performance.now() - dl.t0) / 1000, got = dl.got - dl.from;
+    return { pct: (dl.got / dl.total) * 100, left: !dl.cached && sec > 3 && got > 0 ? ((dl.total - dl.got) * sec) / got : 0 };
+  }
+  return { pct: null, left: 0 };
+}
+function renderProgress() {
+  const on = making?.kind === 'synth' && engine?.kind === 'browser';
+  el.qProg.hidden = !on;
+  if (!on) return '';
+  const { pct, left } = progress();
+  el.qProg.classList.toggle('wait', pct === null);
+  el.qProg.firstElementChild.style.width = pct === null ? '' : `${pct.toFixed(1)}%`;
+  if (pct === null) el.qProg.removeAttribute('aria-valuenow'); else el.qProg.setAttribute('aria-valuenow', Math.round(pct));
+  document.title = pct === null ? pageTitle : `${Math.round(pct)}% · ${pageTitle}`;
+  return left ? t('q.left', { t: fmtTime(left) }) : '';
 }
 const elapsed = () => Math.round((performance.now() - making.t0) / 1000);
 function setMakeButton(btn, labelEl, kind, idleIcon, idleLabel) {
@@ -367,14 +422,66 @@ function setMakeButton(btn, labelEl, kind, idleIcon, idleLabel) {
 
 /* ================= 결과 ================= */
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-');
-function showResult(kind, blob, name) {
+function showResult(kind, blob, name, play = true) {
   const r = results[kind];
   if (r) URL.revokeObjectURL(r.url);
   results[kind] = { url: URL.createObjectURL(blob), name };
   const audio = kind === 'synth' ? el.qAudio : el.dAudio;
   (kind === 'synth' ? el.qResult : el.dResult).hidden = false;
   audio.src = results[kind].url;
-  audio.play().catch(() => {});
+  if (play) audio.play().catch(() => {});
+}
+/* 문장별 결과: 먼저 된 문장부터 듣고, 마음에 안 드는 문장만 다른 시드로 다시 만듦 */
+const partAudio = new Audio();
+let partOn = -1;
+partAudio.onended = partAudio.onpause = () => { if (partAudio.ended || partAudio.paused) { partOn = -1; markPart(); } };
+function stopPart() { if (partOn >= 0) { partOn = -1; partAudio.pause(); markPart(); } }
+function playPart(i) {
+  if (partOn === i) { stopPart(); return; }
+  stopPreview(); el.qAudio.pause(); el.dAudio.pause();
+  partOn = i; partAudio.src = take.parts[i].url;
+  partAudio.play().catch(() => { partOn = -1; markPart(); });
+  markPart();
+}
+function markPart() {
+  for (const b of el.qParts.querySelectorAll('.q-part-play')) {
+    const on = +b.dataset.i === partOn;
+    b.classList.toggle('on', on);
+    b.querySelector('use').setAttribute('href', on ? '#i-stop' : '#i-play');
+  }
+}
+function setPart(i, pcm) {
+  const p = take.parts[i];
+  if (p.url) URL.revokeObjectURL(p.url);
+  p.pcm = pcm; p.url = URL.createObjectURL(encodeWav(pcm, 24000));
+}
+function dropTake(tk) { for (const p of tk?.parts || []) if (p.url) URL.revokeObjectURL(p.url); }
+function renderParts() {
+  el.qPartsBox.hidden = !take?.parts.length;
+  el.qParts.textContent = '';
+  if (el.qPartsBox.hidden) return;
+  const btn = (cls, icon, label, i, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = cls; b.dataset.i = i; b.title = label; b.setAttribute('aria-label', label);
+    b.innerHTML = `<svg class="ic"><use href="#${icon}"/></svg>`;
+    b.onclick = fn;
+    return b;
+  };
+  take.parts.forEach((p, i) => {
+    const li = document.createElement('li');
+    const now = !!making && take.now === i;
+    li.className = now ? 'now' : p.pcm ? 'done' : '';
+    const play = btn('q-part-play', 'i-play', t('q.part.play', { i: i + 1 }), i, () => playPart(i));
+    play.disabled = !p.pcm || now;
+    const txt = document.createElement('span'); txt.className = 'q-part-txt'; txt.textContent = p.text;
+    const st = document.createElement('span'); st.className = 'q-part-st';
+    st.textContent = now ? t('q.part.now') : p.pcm ? t('q.sec', { s: (p.pcm.length / 24000).toFixed(1) }) : t('q.part.wait');
+    const redo = btn('q-part-redo', 'i-redo', t('q.part.redo', { i: i + 1 }), i, () => redoPart(i));
+    redo.disabled = !!making || !p.pcm || engine?.kind !== 'browser';
+    li.append(play, txt, st, redo);
+    el.qParts.append(li);
+  });
+  markPart();
 }
 function saveResult(kind) {
   const r = results[kind];
@@ -414,7 +521,9 @@ function renderCompose() {
   el.qExample.hidden = !!state.text.trim();
   setMakeButton(el.qMake, el.qMakeLabel, 'synth', '#i-play', 'q.make');
   let note = '';
-  if (making?.kind === 'synth') note = making.step || (engine?.kind === 'server' && !engine.loaded.clone ? t('q.firstLoad') : t('q.stopHint'));
+  const left = renderProgress();
+  if (making?.kind === 'synth' && making.ctl.signal.aborted) note = t('q.stopping');
+  else if (making?.kind === 'synth') note = [making.step, left].filter(Boolean).join(' · ') || (engine?.kind === 'server' && !engine.loaded.clone ? t('q.firstLoad') : t('q.stopHint'));
   else if (engineState === 'mobile') note = t('q.make.mobile');
   else if (engineState === 'lowmem') note = t('q.make.lowmem');
   else if (engineState === 'iso') note = t('q.make.iso');
@@ -423,10 +532,14 @@ function renderCompose() {
   else if (!v || !isReady(v)) note = t('q.make.noVoice');
   else if (!state.text.trim()) note = t('q.make.noText');
   else if (engine?.kind === 'server') note = t('q.make.server');
-  else if (engine?.kind === 'browser' && MOBILE) note = engine.cached ? t('q.make.browserMobile') : t('q.make.browserMobileFirst', { mb: engine.mb });
-  else if (engine?.kind === 'browser') note = engine.cached ? t('q.make.browser') : t('q.make.browserFirst', { mb: engine.mb });
+  else if (engine?.kind === 'browser' && MOBILE) note = engine.cached ? t('q.make.browserMobile') : t('q.make.browserMobileFirst', { size: fmtSize(engine.need) });
+  else if (engine?.kind === 'browser') {
+    const r = rateOf();
+    note = !engine.cached ? t(engine.old ? 'q.make.browserNew' : 'q.make.browserFirst', { size: fmtSize(engine.need) })
+      : (r ? `${t('q.est', { t: fmtTime(engine.mod.splitText(state.text).reduce((n, x) => n + weight(x), 0) * r + (engine.inst ? 0 : 15)) })} · ` : '') + t('q.make.browser');
+  }
   el.qMakeNote.textContent = note;
-  el.qMake.disabled = making ? making.kind !== 'synth' : engineState !== 'ready';
+  el.qMake.disabled = making ? making.kind !== 'synth' || making.ctl.signal.aborted : engineState !== 'ready';
 }
 el.qText.addEventListener('input', () => {
   state.text = el.qText.value.slice(0, maxChars);
@@ -438,8 +551,75 @@ el.qText.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); if (!el.qMake.disabled) el.qMake.click(); }
 });
 
+// 멈추기: 모델을 받거나 여는 중이면 바로 끄고, 만드는 중이면 그 문장까지만 끝냄(엔진을 다시 여는 것보다 빠름)
+function stopMaking() {
+  making.ctl.abort();
+  if (engine?.kind === 'browser' && !making.job && engine.inst && !engine.inst.ready) { engine.inst.dispose(); engine.inst = null; }
+  renderCompose();
+}
+// 브라우저 엔진으로 합성(처음 만들기와 문장 다시 만들기가 함께 씀)
+async function browserSynth(v, lang, text, signal, opts) {
+  store.set(CRASH_KEY, Date.now());
+  const inst = await browserInstance(signal);
+  making.dl = null; making.step = t('q.br.prep'); renderCompose();
+  let src;
+  if (v.my) {
+    src = { refAudio: v.rec.wav, refText: v.rec.text, voiceKey: `my:${v.id}` };
+    dbg.log(`voice source my ${v.id} ${v.rec.wav.byteLength}B ${v.rec.sec.toFixed(1)}s`);
+  } else {
+    const ref = v.refs[lang];
+    // 보이스 팩(미리 계산한 목소리)이 있으면 그것을, 없으면 기준 녹음을 받음
+    const refPack = ref.pack ? await (await fetch(voicesBase + ref.pack, { cache: 'no-cache' })).arrayBuffer() : null;
+    const refAudio = refPack ? null : await (await fetch(voicesBase + ref.audio)).arrayBuffer();
+    src = { refAudio, refText: ref.text, refPack, voiceKey: `${voicesBase}${v.id}:${lang}` };
+    dbg.log(`voice source ${refPack ? `pack ${ref.pack} ${refPack.byteLength}B` : `wav ${ref.audio}`}`);
+  }
+  return inst.synthesize({ text, language: LANG_NAME[lang], ...src, signal, ...opts });
+}
+const donePcm = () => take.parts.filter((p) => p.pcm).map((p) => p.pcm);
+function showTake(play) {
+  const pcm = engine.mod.joinParts(donePcm());
+  showResult('synth', encodeWav(pcm, 24000), `qwen3-${take.v.id}-${take.lang}-${stamp()}.wav`, play);
+  return pcm.length / 24000;
+}
+function makeFailed(e, signal) {
+  if (signal.aborted) return;
+  dbg.log(`make failed: ${e?.name} ${e?.message || e}`, true);
+  if (e?.message === 'engine not responding') toast(t('q.br.hung'), true);
+  else if (e?.message === 'engine crashed') toast(t('q.br.crash'), true);
+  else if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
+}
+// 문장 하나만 다른 시드로 다시 만들어 끼워 넣음
+async function redoPart(i) {
+  if (making || !take?.parts[i]?.pcm || engine?.kind !== 'browser') return;
+  const p = take.parts[i];
+  p.tries++;
+  const seeds = [1, 2, 3].map((k) => k * 1000 + p.tries * 17);
+  dbg.log(`redo part ${i + 1}/${take.parts.length} seeds ${seeds}`, true);
+  const signal = startMaking('synth');
+  try {
+    await browserSynth(take.v, take.lang, p.text, signal, {
+      whole: true, seeds,
+      onPart: () => {
+        if (!making.job) making.job = { parts: [p.text], i: 0, t0: performance.now() };
+        take.now = i; making.step = t('q.br.part', { i: i + 1, n: take.parts.length }); renderCompose(); renderParts();
+      },
+      onPartDone: (_, __, pcm, ms) => { learnRate(p.text, ms); setPart(i, pcm); },
+    });
+    showTake(false);
+    toast(t('q.part.redone', { i: i + 1 }));
+    playPart(i);
+  } catch (e) {
+    makeFailed(e, signal);
+  } finally {
+    try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
+    take.now = -1;
+    endMaking();
+  }
+}
+
 el.qMake.onclick = async () => {
-  if (making) { making.ctl.abort(); return; }
+  if (making) { stopMaking(); return; }
   const v = current();
   if (!v || !isReady(v)) { toast(t('q.make.noVoice'), true); return; }
   const text = state.text.trim();
@@ -448,10 +628,12 @@ el.qMake.onclick = async () => {
   dbg.log(`make ${engine.kind} voice=${v.id} lang=${lang} chars=${text.length} cached=${!!engine.cached}`, true);
   // 브라우저 엔진을 처음 쓰면 모델을 받는다고 먼저 묻기(용량이 큼)
   if (engine.kind === 'browser' && !engine.inst && !engine.cached
-    && !confirm(t(MOBILE ? 'q.br.confirmMobile' : 'q.br.confirm', { mb: engine.mb }))) return;
+    && !confirm(t(MOBILE ? 'q.br.confirmMobile' : engine.old ? 'q.br.confirmNew' : 'q.br.confirm', { size: fmtSize(engine.need) }))) return;
   const signal = startMaking('synth');
+  const before = take; // 한 문장도 못 만들고 끝나면 앞 결과를 되돌림
+  take = null; el.qResult.hidden = true; renderParts();
   try {
-    let blob, secs;
+    let blob = null, secs;
     if (engine.kind === 'server' && v.my) {
       if (!engine.custom) throw new Error(t('q.my.srvOld'));
       ({ blob, secs } = await engine.synthRef({ wav: v.rec.wav, refText: v.rec.text, lang, text, signal }));
@@ -459,41 +641,42 @@ el.qMake.onclick = async () => {
     } else if (engine.kind === 'server') {
       ({ blob, secs } = await engine.synth({ voice: v.id, lang, text, signal }));
       engine.loaded.clone = true;
-    } else if (v.my) {
-      store.set(CRASH_KEY, Date.now());
-      const inst = await browserInstance(signal);
-      making.step = t('q.br.prep');
-      dbg.log(`voice source my ${v.id} ${v.rec.wav.byteLength}B ${v.rec.sec.toFixed(1)}s`);
-      const { pcm, sampleRate } = await inst.synthesize({
-        text, language: LANG_NAME[lang], refAudio: v.rec.wav, refText: v.rec.text, voiceKey: `my:${v.id}`, signal,
-        onPart: (i, n) => { making.step = t('q.br.part', { i, n }); renderCompose(); },
-      });
-      blob = encodeWav(pcm, sampleRate); secs = pcm.length / sampleRate;
     } else {
-      const ref = v.refs[lang];
-      store.set(CRASH_KEY, Date.now());
-      const inst = await browserInstance(signal);
-      making.step = t('q.br.prep');
-      // 보이스 팩(미리 계산한 목소리)이 있으면 그것을, 없으면 기준 녹음을 받음
-      const refPack = ref.pack ? await (await fetch(voicesBase + ref.pack, { cache: 'no-cache' })).arrayBuffer() : null;
-      const refAudio = refPack ? null : await (await fetch(voicesBase + ref.audio)).arrayBuffer();
-      dbg.log(`voice source ${refPack ? `pack ${ref.pack} ${refPack.byteLength}B` : `wav ${ref.audio}`}`);
-      const { pcm, sampleRate } = await inst.synthesize({
-        text, language: LANG_NAME[lang], refAudio, refText: ref.text, refPack, voiceKey: `${voicesBase}${v.id}:${lang}`, signal,
-        onPart: (i, n) => { making.step = t('q.br.part', { i, n }); renderCompose(); },
+      await browserSynth(v, lang, text, signal, {
+        onStart: (parts) => {
+          making.job = { parts, i: 0, t0: performance.now() };
+          take = { v, lang, now: 0, parts: parts.map((x) => ({ text: x, pcm: null, url: '', tries: 0 })) };
+        },
+        onPart: (i, n) => {
+          if (making.job.i !== i - 1 || !making.step.startsWith(t('q.br.part', { i, n }))) making.job.t0 = performance.now();
+          making.job.i = i - 1; take.now = i - 1;
+          making.step = t('q.br.part', { i, n }); renderCompose(); renderParts();
+        },
+        onPartDone: (i, n, pcm, ms) => {
+          learnRate(take.parts[i - 1].text, ms);
+          setPart(i - 1, pcm); take.now = i;
+          renderParts();
+          if (i === 1 && n > 1 && !signal.aborted) playPart(0); // 첫 문장은 되는 대로 들려줌
+        },
       });
-      blob = encodeWav(pcm, sampleRate); secs = pcm.length / sampleRate;
+      secs = showTake(true);
     }
-    showResult('synth', blob, `qwen3-${v.id}-${lang}-${stamp()}.wav`);
+    if (blob) showResult('synth', blob, `qwen3-${v.id}-${lang}-${stamp()}.wav`);
     toast(t('q.made', { s: secs.toFixed(1) }));
     dbg.log(`done ${secs.toFixed(2)}s audio, total ${elapsed()}s`, true);
   } catch (e) {
-    dbg.log(`make failed: ${e?.name} ${e?.message || e}`, true);
-    if (e?.message === 'engine not responding') toast(t('q.br.hung'), true);
-    else if (e?.message === 'engine crashed') toast(t('q.br.crash'), true);
-    else if (e?.name !== 'AbortError') toast(t('q.make.fail', { msg: e?.message || e }), true);
+    makeFailed(e, signal);
+    // 멈추거나 실패해도 만든 문장은 남김
+    const n = take ? donePcm().length : 0;
+    if (n) {
+      take.parts = take.parts.filter((p) => p.pcm);
+      showTake(false);
+      if (signal.aborted) toast(t('q.stopped', { n }));
+    } else { take = before; el.qResult.hidden = !results.synth; }
   } finally {
     try { localStorage.removeItem(CRASH_KEY); } catch (_) { /* 없음 */ }
+    if (take) take.now = -1;
+    if (before && before !== take) dropTake(before);
     endMaking();
   }
 };
@@ -625,6 +808,7 @@ function renderServer() {
   el.srvBtn.disabled = srvBusy;
   el.srvUrl.disabled = on || srvBusy;
   el.srvCard.classList.toggle('on', on);
+  el.srvSum.textContent = on ? t('q.eng.server', { device: engine.device }) : t('q.srv.sumOff');
 }
 el.srvBtn.onclick = () => (engine?.kind === 'server' ? disconnectServer() : connectServer(el.srvUrl.value));
 el.srvUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.srvBtn.click(); } });
@@ -673,7 +857,7 @@ async function probeBrowserEngine() {
     browserEngine = {
       kind: 'browser', mod, base, model, gpu, inst: null,
       cached: await mod.isCached(model),
-      mb: Math.round((mod.MODELS[model].bytes + mod.MODELS.codec.bytes) / 1e6),
+      ...await mod.cacheInfo(model), // need: 새로 받을 바이트, old: 예전 모델이 남아 있음
     };
     engine = browserEngine;
     engineState = 'ready';
@@ -701,8 +885,13 @@ async function browserInstance(signal) {
           lastProg = { key, got: p.got };
         }
         if (!making) return;
-        making.step = p.label === 'open' ? t('q.br.open')
-          : t(p.cached ? 'q.br.read' : 'q.br.dl', { what: t(p.label === 'codec' ? 'q.br.codec' : 'q.br.model'), got: mb(p.got), total: mb(p.total) });
+        if (p.label === 'open') { making.dl = null; making.step = t('q.br.open'); renderCompose(); return; }
+        // 막대 하나로: 모델 → 코덱 순서로 받는 양을 합쳐 보여 줌
+        const M = be.mod.MODELS, total = M[be.model].bytes + M.codec.bytes;
+        const got = p.got + (p.label === 'codec' ? M[be.model].bytes : 0);
+        if (!making.dl || making.dl.cached !== !!p.cached) making.dl = { t0: performance.now(), from: got, total, cached: !!p.cached };
+        making.dl.got = got;
+        making.step = t(p.cached ? 'q.br.read' : 'q.br.dl', { got: fmtSize(got), total: fmtSize(total) });
         renderCompose();
       },
     });
@@ -710,14 +899,16 @@ async function browserInstance(signal) {
   try {
     const t0 = performance.now();
     await be.inst.load();
+    be.inst.ready = true;
     dbg.log(`engine loaded ${Math.round(performance.now() - t0)}ms`, true);
   } catch (e) {
     dbg.log(`engine load failed: ${e?.message || e}`, true);
-    be.inst.dispose(); be.inst = null;
+    be.inst?.dispose(); be.inst = null;
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
     throw e;
   }
   if (signal.aborted) throw new DOMException('aborted', 'AbortError');
-  be.cached = true;
+  be.cached = true; be.old = false;
   // 예전에 받아 둔 다른 모델(예: PC 의 q4)은 지움. 지금 모델을 다 받고 연 뒤에만
   if (be.mod.dropOtherModels) be.mod.dropOtherModels(be.model).then((n) => { if (n) dbg.log(`dropped ${n} old model file(s)`, true); });
   return be.inst;
@@ -731,6 +922,7 @@ function renderAll() {
   setLang(state.lang);
   renderServer();
   renderEngine();
+  renderParts();
 }
 
 window.addEventListener('hashchange', () => {

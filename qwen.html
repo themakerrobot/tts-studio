@@ -53,6 +53,7 @@
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
     <symbol id="i-spinner" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5" stroke-width="2.4"/></symbol>
     <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4 20 15 9M14 4v3M19 9h-3M17.5 5.5l-2 2M6 4l.6 1.4L8 6l-1.4.6L6 8l-.6-1.4L4 6l1.4-.6zM19 14l.6 1.4L21 16l-1.4.6L19 18l-.6-1.4L17 16l1.4-.6z"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 3.5v4h-4"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
@@ -79,18 +80,15 @@
 
   <main class="q-wrap">
     <!-- GPU 서버 연결(PC): tools/qwen3/server.py. https 사이트라 http://localhost(SSH 터널)만 연결됨 -->
-    <section id="srvCard" class="q-srv" hidden>
+    <details id="srvCard" class="q-srv" hidden>
+      <summary><span class="q-srv-title" data-i18n="q.srv.title">GPU 서버</span><span id="srvSum" class="q-srv-sum"></span></summary>
       <div class="q-srv-row">
-        <span class="q-srv-title" data-i18n="q.srv.title">GPU 서버</span>
         <input id="srvUrl" type="text" spellcheck="false" autocomplete="off" data-i18n-aria="q.srv.url" placeholder="http://localhost:9880">
         <button id="srvBtn" type="button" class="primary" data-i18n="q.srv.connect">연결</button>
         <span id="srvMsg" class="q-srv-msg"></span>
       </div>
-      <details class="q-srv-help">
-        <summary data-i18n="q.srv.how">연결 방법</summary>
-        <div data-i18n-html="q.srv.help"></div>
-      </details>
-    </section>
+      <div class="q-srv-help" data-i18n-html="q.srv.help"></div>
+    </details>
 
     <!-- 화면 안 탭: 음성 합성 / 보이스 디자인 -->
     <div class="q-tabs seg-switch" role="tablist" data-i18n-aria="q.tabs">
@@ -119,7 +117,7 @@
       <div class="q-card q-compose">
         <div class="q-card-head">
           <h2 data-i18n="q.text">읽을 글</h2>
-          <span id="selName" class="q-sel"></span>
+          <button id="selName" class="q-sel" type="button" data-i18n-title="q.sel.title"></button>
         </div>
         <textarea id="qText" class="q-text" spellcheck="false" maxlength="300" data-i18n-ph="q.ph"></textarea>
         <div class="q-meta">
@@ -133,9 +131,15 @@
             <span id="qMakeNote" class="hint"></span>
           </div>
         </div>
+        <div id="qProg" class="q-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
         <div id="qResult" class="q-result" hidden>
           <audio id="qAudio" controls></audio>
           <button id="qSave" type="button" class="primary"><svg class="ic"><use href="#i-download"/></svg><span data-i18n="q.save">WAV 저장</span></button>
+        </div>
+        <!-- 문장별 결과(브라우저 엔진): 먼저 된 문장부터 듣고, 마음에 안 드는 문장만 다시 만듦 -->
+        <div id="qPartsBox" class="q-parts-box" hidden>
+          <p class="q-parts-head"><b data-i18n="q.parts">문장별로 듣기</b><span class="hint" data-i18n="q.parts.hint"></span></p>
+          <ol id="qParts" class="q-parts"></ol>
         </div>
       </div>
     </section>

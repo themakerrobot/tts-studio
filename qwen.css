@@ -12,7 +12,7 @@ body.qwen-page { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 
 .q-card { background: var(--pane); border-radius: var(--r-card); box-shadow: var(--shadow-card); padding: 18px 20px 20px; min-width: 0; }
 .q-card-head { display: flex; align-items: center; gap: 10px; min-height: 34px; margin-bottom: 6px; }
-.q-card h2 { margin: 0; font-size: 1.02rem; font-weight: 720; letter-spacing: -0.02em; }
+.q-card h2 { margin: 0; font-size: 1.02rem; font-weight: 720; letter-spacing: -0.02em; white-space: nowrap; }
 .q-card > .hint { margin-bottom: 12px; }
 .q-lang button { height: 28px; }
 .q-note { color: var(--soft); }
@@ -104,8 +104,9 @@ body.qwen-page { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 
 /* ── 글 쓰기 · 만들기 ── */
 .q-compose { position: sticky; top: calc(var(--top-h) + 8px); }
-.q-sel { margin-left: auto; padding: 0 10px; height: 26px; display: inline-flex; align-items: center; border-radius: var(--pill);
+.q-sel { margin-left: auto; padding: 0 10px; border: 0; height: 26px; display: inline-flex; align-items: center; border-radius: var(--pill);
   background: var(--accent-soft); color: var(--accent); font-size: 0.8rem; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.q-sel:hover { filter: brightness(0.97); }
 .q-sel:empty { display: none; }
 .q-text {
   display: block; width: 100%; min-height: 200px; resize: vertical; margin: 6px 0 0; padding: 14px 16px;
@@ -132,6 +133,28 @@ body.qwen-page { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 .q-result audio { flex: 1; min-width: 0; height: 40px; }
 .q-result button { height: 40px; }
 
+/* 진행 막대 */
+.q-prog { height: 6px; margin-top: 14px; border-radius: 3px; background: var(--tint); overflow: hidden; }
+.q-prog i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.4s linear; }
+.q-prog.wait i { width: 30%; transition: none; animation: q-slide 1.4s ease-in-out infinite alternate; }
+@keyframes q-slide { from { transform: translateX(0); } to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) { .q-prog i { transition: none; } .q-prog.wait i { width: 100%; opacity: 0.4; animation: none; } }
+
+/* 문장별 듣기 */
+.q-parts-box { margin-top: 16px; }
+.q-parts-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 6px; font-size: 0.86rem; }
+.q-parts { margin: 0; padding: 0; list-style: none; max-height: 300px; overflow: auto; }
+.q-parts li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-top: 1px solid var(--line-soft); color: var(--faint); }
+.q-parts li.done, .q-parts li.now { color: var(--ink); }
+.q-part-play, .q-part-redo { flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--tint); color: var(--soft); }
+.q-part-play:hover, .q-part-redo:hover { background: var(--line); color: var(--ink); }
+.q-part-play.on { background: var(--accent); color: var(--accent-ink); }
+.q-part-play .ic, .q-part-redo .ic { width: 16px; height: 16px; }
+.q-part-redo { background: transparent; }
+.q-part-txt { flex: 1; min-width: 0; font-size: 0.9rem; line-height: 1.45; }
+.q-part-st { flex: none; color: var(--soft); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.q-parts li.now .q-part-st { color: var(--accent); font-weight: 650; }
+
 /* ── 보이스 디자인 ── */
 .q-chips-wrap { margin: 14px 0 4px; }
 .q-chips-label { display: block; margin-bottom: 6px; color: var(--soft); font-size: 0.82rem; font-weight: 650; }
@@ -153,15 +176,20 @@ body.qwen-page { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 .q-srv-msg { flex: 1; min-width: 160px; color: var(--soft); font-size: 0.84rem; }
 .q-srv-msg[data-state="ok"] { color: var(--accent); font-weight: 650; }
 .q-srv-msg[data-state="error"] { color: var(--err); }
+.q-srv summary { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; list-style: none; }
+.q-srv summary::-webkit-details-marker { display: none; }
+.q-srv summary::after { content: ''; flex: none; width: 7px; height: 7px; margin: -3px 6px 0 auto; border: solid var(--faint); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.q-srv[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+.q-srv-sum { color: var(--soft); font-size: 0.84rem; }
+.q-srv[open] .q-srv-row { margin-top: 8px; }
 .q-srv-help { margin-top: 6px; font-size: 0.84rem; color: var(--soft); }
-.q-srv-help summary { cursor: pointer; width: max-content; color: var(--faint); font-weight: 600; }
 .q-srv-help ol { margin: 8px 0 4px; padding-left: 20px; line-height: 1.8; }
 .q-srv-help p { margin: 4px 0 2px; }
 
 /* ── 좁은 화면 ── */
 @media (max-width: 899px) {
   .q-synth { grid-template-columns: minmax(0, 1fr); }
-  .q-compose { position: static; }
+  .q-compose { position: static; order: -1; } /* 글 쓰기·만들기를 먼저. 목소리는 이름표를 눌러 바꿈 */
   .q-wrap { padding: 12px 12px 0; }
   .q-tabs { margin-bottom: 12px; }
   .q-card { padding: 14px 14px 16px; }
@@ -170,6 +198,8 @@ body.qwen-page { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
   .qwen-page .ai-badge { display: none; }
   .q-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .q-voice { padding: 8px 8px 8px 8px; gap: 8px; }
+  .q-card-head { gap: 8px; }
+  .q-lang button { padding: 0 9px; }
   .q-pv { width: 34px; height: 34px; }
   .q-chk { left: 30px; top: 4px; }
   .q-vtxt b { font-size: 0.9rem; }
