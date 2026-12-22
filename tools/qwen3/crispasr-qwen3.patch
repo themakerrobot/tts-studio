@@ -1,7 +1,16 @@
 diff --git a/bindings/javascript/session_async_audio.h b/bindings/javascript/session_async_audio.h
-index d50a8ab..73171c4 100644
+index d50a8ab..bf082ab 100644
 --- a/bindings/javascript/session_async_audio.h
 +++ b/bindings/javascript/session_async_audio.h
+@@ -6,7 +6,7 @@
+ // temporaries. The copied output (or error object) owns its JS memory.
+ // clang-format off
+ EM_JS(uintptr_t, binding_async_audio_encode, (const float* pcm, int count), {
+-    try { return Emval.toHandle(new Float32Array(HEAPF32.subarray(pcm >> 2, (pcm >> 2) + count))); }
++    try { return Emval.toHandle(new Float32Array(HEAPF32.subarray(pcm >>> 2, (pcm >>> 2) + count))); }
+     catch (error) { return Emval.toHandle({error: error && error.message ? error.message : String(error)}); }
+ });
+ // clang-format on
 @@ -31,6 +31,20 @@ static void binding_register_async_audio() {
                                                        },
                                                        std::move(callback));
