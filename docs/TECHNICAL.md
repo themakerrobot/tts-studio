@@ -138,6 +138,11 @@
 - 메모리(Chromium 렌더러 최대 RSS): q4 최대 약 2.6GB(합성 중 약 2.3GB), q8 최대 약 3.3GB. 모델 파일은 미리 잡은 버퍼 하나에 받고(기기 저장은 `tee` 로 동시에), 가상 파일이 그 버퍼를 복사 없이 쓰며(`canOwn`), 엔진이 읽은 뒤 바로 지움. 모델을 열고 지운 다음에 코덱을 받음. 나머지는 엔진 쪽(가중치, KV 캐시 4096 칸, 코덱 F16→F32 변환본)이라 엔진 소스를 고치지 않고는 더 줄지 않음.
 - 휴대폰: Android 만 실험으로 엶(`navigator.deviceMemory` < 4 이면 막음). iPhone·iPad 는 미리 듣기만. 엔진을 쓰는 동안 `localStorage` 에 표시를 두고, 다음에 열 때 남아 있으면 페이지가 강제로 닫혔던 것으로 보고 알림.
 - 보이스 디자인(1.7B)은 서버 연결에서만.
+- 서버 장치: `--device auto` 는 CUDA → XPU → CPU. GPU 는 bf16, CPU 는 fp32. GPU 메모리가 12GB 보다 작거나 CPU 면 0.6B 와 1.7B 를 함께 올리지 않고 바꿔 올림. `--site` 를 주면 화면까지 직접 내주고(교차 출처 격리 헤더 포함, `coi-sw.js` 는 안 내줌) 화면은 `/health` 로 그 서버를 알아보고 바로 연결함
+- Windows 포터블(`tools/portable-xpu`):
+  - embeddable Python 3.13.17 + `lock.txt`(해시 고정 85개) → `uv` 가 `python/Lib/site-packages` 에 설치. Intel 실행 파일(SYCL·oneMKL)은 torch 가 찾는 `python/Library/bin` 으로, VC++ 실행 파일(`msvc-runtime`)은 `python.exe` 옆으로 옮김. `triton-xpu`(1.3GB, `torch.compile` 전용)와 `gradio`(데모용)는 뺌
+  - `PYTORCH_ENABLE_XPU_FALLBACK=1`: GPU 가 지원하지 않는 연산은 CPU 로. SYCL·numba 캐시도 폴더 안(`cache/`)
+  - 확인한 것: Wine 9 에서 배치 파일 세 개로 설치 → 점검 → 화면 합성(CPU 계산, Wine 에 없는 함수는 시험용으로 채움). 소리는 Linux 결과와 같음(상관 1.0). Intel GPU 에서의 동작·속도는 확인 필요
 - 디버그: `qwen.html?debug` 로 열면 화면 아래에 기록 창(기기 정보, 받기·엔진 준비·목소리·문장별 시간과 배속, 엔진 로그, 오류)이 뜸. 기록은 `?debug` 없이도 `localStorage`(`tts-studio:qwen-debug`, 최근 500줄)에 남으므로 페이지가 강제로 닫힌 뒤 `?debug` 로 다시 열어도 볼 수 있음. 일하는 동안 워커가 5초마다 `… 단계 n초` 를 남겨 멈춤과 느림을 가름.
 
 ## 로컬 실행

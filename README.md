@@ -173,13 +173,29 @@ Mac 은 `Ctrl` 대신 `⌘`, `Alt` 대신 `⌥` 입니다.
 | 방법 | 준비 | 속도 | 보이스 디자인 |
 |---|---|---|---|
 | 브라우저 엔진 (기본) | 없음. 처음 한 번 PC 는 약 1.34GB(8비트 모델 986MB + 코덱 358MB), 휴대폰은 약 891MB(4비트 모델 533MB + 코덱)를 받아 기기에 저장 | PC CPU 로 돌아 느림(문장 하나에 수십 초) | 안 됨 |
-| GPU 서버 연결 | NVIDIA GPU PC 에서 `tools/qwen3/server.py` 실행 | 빠름 | 됨 |
+| GPU 서버 연결 | NVIDIA(CUDA) 또는 Intel(XPU) GPU PC 에서 `tools/qwen3/server.py` 실행. 장치에 맞는 PyTorch 필요 | GPU 에 따라 다름 | 됨 |
+| Windows 포터블 | Intel GPU PC 에서 폴더째 실행(아래) | GPU 에 따라 다름 | 됨 |
 
 - 브라우저 엔진은 [CrispASR](https://github.com/CrispStrobe/CrispASR)(MIT)를 WebAssembly 로 빌드한 것입니다(`qwen/engine/`). 긴 글은 짧게 나눠 차례로 읽습니다.
   - 받기와 만들기의 진행률·남은 시간이 막대로 보입니다. 첫 문장이 되면 바로 들려주고, 나머지는 이어서 만듭니다.
   - `문장별로 듣기`에서 마음에 안 드는 문장만 다시 만들 수 있습니다. 도중에 멈춰도 만든 문장까지는 남습니다.
 - **휴대폰**: Android 는 실험 기능으로 합성할 수 있습니다. 메모리를 약 2.6GB 쓰므로 RAM 8GB 이상 기기를 권장하고, 문장 하나에 1분 넘게 걸릴 수 있습니다. 메모리가 부족하면 페이지가 닫힙니다(다음에 열 때 알려 줌). iPhone·iPad 는 미리 듣기만 됩니다.
 - 시크릿 창처럼 저장이 막힌 브라우저에서는 매번 다시 받습니다.
+
+### Windows 포터블 (Intel GPU)
+
+Python·PyTorch(XPU)·모델·화면이 한 폴더에 다 들어가고, 준비가 끝나면 인터넷 없이 됩니다. PC 에 따로 까는 것은 Intel 그래픽 드라이버뿐입니다.
+
+```bash
+python tools/portable-xpu/pack.py --out dist        # dist/Qwen3TTS-XPU.zip (약 18MB)
+```
+
+1. zip 을 `C:\` 에 풉니다(`C:\Qwen3TTS`). 경로는 짧은 영문이어야 합니다.
+2. `1_setup.bat` — 패키지와 모델을 폴더 안에 받습니다(약 9GB, 빈 공간 16GB, 다 되면 약 10GB).
+3. `3_check.bat` — GPU 이름을 확인하고 한 문장을 만들어 속도를 잽니다.
+4. `2_start.bat` — 브라우저에 화면이 열립니다.
+
+지원: Windows 11, Intel Arc A·B 시리즈 또는 Arc 내장 그래픽이 든 Core Ultra. GPU 를 못 찾으면 CPU 로 돌아갑니다(느림).
 
 ### 프리셋 만들기 (NVIDIA GPU, 또는 `--device cpu`)
 

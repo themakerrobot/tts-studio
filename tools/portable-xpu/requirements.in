@@ -1,0 +1,13 @@
+# Windows · Python 3.13 · Intel GPU(XPU). 고친 뒤 pack.py --lock 으로 lock.txt 를 다시 만듦
+torch==2.16.0+xpu
+torchaudio==2.11.1+xpu
+transformers==4.57.3
+accelerate==1.12.0
+einops
+librosa
+onnxruntime
+soundfile
+sox
+fastapi
+uvicorn
+msvc-runtime

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Qwen3-TTS 서버 — 사이트 Qwen3 화면(qwen.html)이 붙어서 합성·보이스 디자인을 하는 FastAPI 서버 (NVIDIA GPU)
+"""Qwen3-TTS 서버 — 사이트 Qwen3 화면(qwen.html)이 붙어서 합성·보이스 디자인을 하는 FastAPI 서버
+
+장치: NVIDIA(CUDA) → Intel(XPU) → CPU 순으로 되는 것을 씀(--device 로 고름). torch 는 장치에 맞는 판을 설치해야 함
 
 - 음성 합성: 프리셋(voices/<id>/ref_*.wav + ref_*.txt)을 0.6B Base 로 복제해 글을 읽음
 - 보이스 디자인: 목소리 설명(instruct)으로 1.7B VoiceDesign 이 새 목소리로 읽음
@@ -20,6 +22,8 @@
   python server.py --pick news_f=2 --pick-en news_f=3   # 후보 번호 고르기(finalize 전)
   python server.py --preload            # 시작할 때 두 모델을 미리 불러옴
   python server.py --mock               # GPU·모델 없이 연결 시험(사인파 소리)
+  python server.py --check              # 장치 확인 후 한 문장을 만들어 속도를 재고 끝냄
+  python server.py --models models --site site --open   # 폴더 안 모델·화면을 쓰고 브라우저를 엶(포터블)
 """
 import argparse
 import base64
@@ -27,8 +31,14 @@ import hashlib
 import io
 import json
 import re
+import shutil
+import socket
+import sys
 import threading
 import time
+import traceback
+import types
+import webbrowser
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +59,10 @@ MAX_CHARS = 600
 MAX_REF_SEC = 30      # 내 목소리 기준 녹음 최대 길이
 REF_CACHE = 8         # 메모리에 둘 내 목소리 수
 GAP_SEC = 0.25  # 문장 사이 쉼
+KEEP_BOTH_GB = 12     # GPU 메모리가 이보다 작으면 두 모델을 함께 올리지 않고 쓸 때마다 바꿔 올림
+SITE_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wav": "audio/wav",
+              ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm",
+              ".mjs": "text/javascript", ".txt": "text/plain", ".gguf": "application/octet-stream"}
 
 
 # ───────────────────────── 목소리 목록 ─────────────────────────
@@ -133,35 +147,83 @@ class VoiceStore:
 
 
 # ───────────────────────── 모델 ─────────────────────────
+def pick_device(torch, want="auto"):
+    """(장치, 표시 이름, 메모리 GB). auto 는 CUDA → XPU → CPU"""
+    has = {"cuda": torch.cuda.is_available(), "xpu": hasattr(torch, "xpu") and torch.xpu.is_available(), "cpu": True}
+    kind = next(k for k in ("cuda", "xpu", "cpu") if has[k]) if want == "auto" else want.split(":")[0]
+    if kind not in has:
+        raise SystemExit(f"--device 는 auto, cuda, xpu, cpu 중 하나입니다: {want}")
+    if not has[kind]:
+        raise SystemExit(f"{kind.upper()} 장치를 찾지 못했습니다. GPU 드라이버와 torch 판({torch.__version__})을 확인하세요.")
+    if kind == "cpu":
+        return "cpu", "CPU", 0
+    dev = want if ":" in want else f"{kind}:0"
+    prop = getattr(torch, kind).get_device_properties(int(dev.split(":")[1]))
+    return dev, prop.name, prop.total_memory / 1e9
+
+
 class Engine:
     """두 모델을 처음 쓸 때 불러오고, 한 번에 한 요청만 GPU 를 씀"""
 
-    def __init__(self, mock=False):
+    def __init__(self, mock=False, device="auto", dtype="auto", models=None):
         self.mock = mock
+        self.models = Path(models).resolve() if models else None
         self.lock = threading.Lock()
         self.design = None
         self.clone = None
         self.prompts = {}  # (voice_id, lang, ref 파일 수정 시각) → voice_clone_prompt
         self.ref_prompts = {}  # 내 목소리: (녹음+대본 해시) → voice_clone_prompt (최근 REF_CACHE 개)
         self.device = "mock"
+        self.keep_both = True
         if not mock:
             import torch
-            if not torch.cuda.is_available():
-                raise SystemExit("CUDA GPU 를 찾지 못했습니다. (연결만 시험하려면 --mock)")
             self.torch = torch
-            self.device = torch.cuda.get_device_name(0)
+            self.dev, self.device, gb = pick_device(torch, device)
+            self.kind = self.dev.split(":")[0]
+            self.keep_both = gb >= KEEP_BOTH_GB
+            # GPU 는 bf16(원본 가중치 그대로), CPU 는 fp32
+            name = {"auto": "float32" if self.kind == "cpu" else "bfloat16", "bf16": "bfloat16", "fp16": "float16", "fp32": "float32"}[dtype]
+            self.dtype = getattr(torch, name)
+            print(f"[device] {self.dev} · {self.device}" + (f" · 메모리 {gb:.1f}GB" if gb else "") + f" · {name} · torch {torch.__version__}", flush=True)
+            if self.kind == "cpu" and device == "auto":
+                print("[note] 쓸 수 있는 GPU 가 없어 CPU 로 계산합니다(느림). GPU 드라이버를 확인하세요.", flush=True)
 
     def _load(self, name):
+        if shutil.which("sox") is None:  # sox 는 25Hz 코덱에서만 씀(여기서는 안 씀). 없을 때 나오는 경고를 막음
+            sys.modules.setdefault("sox", types.ModuleType("sox"))
         from qwen_tts import Qwen3TTSModel
+        path = name
+        if self.models:
+            path = self.models / name.split("/")[-1]
+            if not (path / "config.json").exists():
+                raise RuntimeError(f"모델 폴더가 없습니다: {path}")
         print(f"[model] {name} 불러오는 중…", flush=True)
-        return Qwen3TTSModel.from_pretrained(name, device_map="cuda:0", dtype=self.torch.bfloat16)
+        t0 = time.time()
+        model = Qwen3TTSModel.from_pretrained(str(path), device_map=self.dev, dtype=self.dtype)
+        print(f"[model] 준비됨 ({time.time() - t0:.1f}s)", flush=True)
+        return model
+
+    def _drop(self, which):
+        """메모리가 작을 때 안 쓰는 모델을 내림"""
+        if self.keep_both or getattr(self, which) is None:
+            return
+        setattr(self, which, None)
+        if which == "clone":
+            self.prompts.clear()
+            self.ref_prompts.clear()
+        import gc
+        gc.collect()
+        if self.kind != "cpu":
+            getattr(self.torch, self.kind).empty_cache()
 
     def ensure(self, which):
         if self.mock:
             return
         if which == "design" and self.design is None:
+            self._drop("clone")
             self.design = self._load(DESIGN_MODEL)
         if which == "clone" and self.clone is None:
+            self._drop("design")
             self.clone = self._load(CLONE_MODEL)
 
     def status(self):
@@ -282,8 +344,13 @@ class DesignReq(BaseModel):
     seed: int | None = None
 
 
-def make_app(engine, store, origins):
+def make_app(engine, store, origins, site=None):
     app = FastAPI(title="Qwen3-TTS server", docs_url=None, redoc_url=None)
+
+    @app.exception_handler(Exception)
+    async def failed(request: Request, e: Exception):  # 자세한 내용은 창(기록)에, 화면에는 한 줄만
+        traceback.print_exception(e)
+        return JSONResponse({"detail": f"{type(e).__name__}: {str(e).strip().splitlines()[0][:200] if str(e).strip() else ''}"}, status_code=500)
 
     # CORS 를 직접 처리: 사이트(https)에서 localhost 로 오는 요청 허용.
     # Access-Control-Allow-Private-Network: 공개 사이트 → 내 컴퓨터(localhost) 접속을 크롬이 확인할 때 필요
@@ -389,7 +456,51 @@ def make_app(engine, store, origins):
         print(f"[design] {req.lang} “{instruct[:40]}” → {dur:.1f}s ({time.time() - started:.1f}s 걸림)", flush=True)
         return wav_response(data, dur, started)
 
+    if site:
+        root = Path(site).resolve()
+
+        @app.get("/{path:path}")
+        def page(path: str):  # 화면(사이트 파일). 교차 출처 격리 헤더를 직접 주므로 서비스 워커(coi-sw.js)는 필요 없음
+            f = (root / (path or "qwen.html")).resolve()
+            if not f.is_relative_to(root) or not f.is_file() or f.suffix not in SITE_TYPES or f.name == "coi-sw.js":
+                raise HTTPException(404)
+            return FileResponse(f, media_type=SITE_TYPES[f.suffix], headers={
+                "Cache-Control": "no-cache", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp"})
+
     return app
+
+
+def check(engine, store):
+    """한 문장을 두 번 만들어 장치가 제대로 도는지 봄(첫 번째는 준비 시간이 섞임)"""
+    vid = next((v["id"] for v in store.index()["voices"] if "ko" in v["refs"]), None)
+    if not vid:
+        raise SystemExit("[check] 목소리가 없습니다")
+    text = "안녕하세요. 만나서 반갑습니다. 오늘은 날씨가 참 좋네요."
+    engine.ensure("clone")
+    prompt = engine.prompt_for(store, vid, "ko")
+    for i in (1, 2):
+        t0 = time.time()
+        wav, sr = engine.clone_one(text, "ko", prompt, 7)
+        took, dur = time.time() - t0, len(wav) / sr
+        ok = np.isfinite(wav).all() and 0.01 < float(np.abs(wav).max()) and 1.5 < dur < 15
+        print(f"[check] {i}번째: 소리 {dur:.1f}초를 {took:.1f}초에 만듦(배속 {took / dur:.2f}, 1보다 작으면 실시간보다 빠름) · {'정상' if ok else '이상함'}", flush=True)
+    Path("check.wav").write_bytes(to_wav([wav], sr)[0])
+    print(f"[check] {Path('check.wav').resolve()} 를 들어 보세요", flush=True)
+    return ok
+
+
+def port_state(host, port):
+    """'free' · 'ours'(이미 켜진 이 서버) · 'busy'(다른 프로그램)"""
+    with socket.socket() as c:
+        c.settimeout(1)
+        if c.connect_ex((host, port)) != 0:
+            return "free"
+    from urllib.request import urlopen
+    try:
+        with urlopen(f"http://{host}:{port}/health", timeout=3) as r:
+            return "ours" if json.load(r).get("name") == "qwen3-tts-server" else "busy"
+    except Exception:
+        return "busy"
 
 
 def main():
@@ -403,9 +514,25 @@ def main():
     ap.add_argument("--allow-origin", action="append", default=[], help="추가로 허용할 사이트 주소")
     ap.add_argument("--preload", action="store_true", help="시작할 때 두 모델을 미리 불러옴")
     ap.add_argument("--mock", action="store_true", help="GPU·모델 없이 연결 시험(사인파)")
+    ap.add_argument("--device", default="auto", help="auto(기본: CUDA → XPU → CPU) · cuda · xpu · cpu · xpu:1 처럼 번호도 됨")
+    ap.add_argument("--dtype", default="auto", choices=["auto", "bf16", "fp16", "fp32"], help="기본: GPU 는 bf16, CPU 는 fp32")
+    ap.add_argument("--models", help="모델 폴더(안에 Qwen3-TTS-12Hz-0.6B-Base 등). 없으면 Hugging Face 에서 받음")
+    ap.add_argument("--site", help="화면 파일 폴더. 주면 http://localhost:포트/ 에서 화면까지 띄움")
+    ap.add_argument("--open", action="store_true", help="준비되면 브라우저를 엶(--site 와 함께)")
+    ap.add_argument("--check", action="store_true", help="장치 확인 후 한 문장을 만들어 보고 끝냄")
     args = ap.parse_args()
 
-    engine = Engine(mock=args.mock)
+    page_url = f"http://localhost:{args.port}/"
+    if not args.check:
+        st = port_state("127.0.0.1" if args.host == "0.0.0.0" else args.host, args.port)
+        if st == "ours" and args.open:
+            print(f"[server] 이미 켜져 있습니다. {page_url} 을 엽니다.")
+            webbrowser.open(page_url)
+            return
+        if st != "free":
+            raise SystemExit(f"{args.port} 포트를 이미 {'이 서버가' if st == 'ours' else '다른 프로그램이'} 쓰고 있습니다. --port 로 바꾸세요.")
+
+    engine = Engine(mock=args.mock, device=args.device, dtype=args.dtype, models=args.models)
     if args.preload:
         engine.ensure("clone")
         engine.ensure("design")
@@ -420,11 +547,17 @@ def main():
 
     store = VoiceStore(Path(args.voices), Path(args.work), load_preset_names(Path(__file__).with_name("make_presets.py")),
                        {"ko": picks(args.pick), "en": picks(args.pick_en)})
+    if args.check:
+        sys.exit(0 if check(engine, store) else 1)
     n = len(store.index()["voices"])
     if not n:
         print(f"[note] 목소리가 없습니다({store.voices}, {store.work}). 보이스 디자인만 쓸 수 있습니다.")
-    app = make_app(engine, store, set(DEFAULT_ORIGINS + args.allow_origin))
+    app = make_app(engine, store, set(DEFAULT_ORIGINS + args.allow_origin), args.site)
     print(f"[server] http://{args.host}:{args.port} · {engine.device} · 목소리 {n}개", flush=True)
+    if args.site:
+        print(f"[server] 화면: {page_url}  (이 창을 닫으면 꺼집니다)", flush=True)
+        if args.open:
+            threading.Timer(1.5, webbrowser.open, [page_url]).start()
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

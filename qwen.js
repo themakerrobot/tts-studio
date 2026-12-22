@@ -20,6 +20,8 @@ const dbg = createDebug();
 const SITE_VOICES = 'qwen/voices/';
 const ENGINE_URL = 'qwen/engine/';
 const DEFAULT_SERVER = 'http://localhost:9880';
+// 이 화면을 서버(server.py --site)가 직접 띄웠으면 그 서버에 바로 붙음
+const OWN_SERVER = location.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ? location.origin : '';
 const UI_KEY = 'tts-studio:ui';
 const THEME_KEY = 'tts-studio:theme';
 const STATE_KEY = 'tts-studio:qwen';
@@ -943,7 +945,9 @@ await loadMyVoices();
 await loadVoices(SITE_VOICES);
 renderAll();
 // 전에 연결했던 서버가 있으면 조용히 다시 연결해 봄(안 되면 사이트 프리셋 + 브라우저 엔진)
-if (MOBILE || !(srvSaved.auto && await connectServer(srvSaved.url, true))) {
+const own = OWN_SERVER && await connectServer(OWN_SERVER, true);
+if (own) el.srvUrl.value = OWN_SERVER;
+else if (MOBILE || !(srvSaved.auto && await connectServer(srvSaved.url, true))) {
   await probeBrowserEngine();
   renderAll();
 }
